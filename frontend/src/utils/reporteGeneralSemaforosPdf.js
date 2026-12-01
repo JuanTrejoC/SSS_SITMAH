@@ -18,8 +18,38 @@ const normalizarTexto = (val) =>
 const esEstadoNegativo = (val) => {
   const s = normalizarTexto(val)
   if (!s) return false
+
+  // Valores explícitamente positivos o neutrales que nunca representan daño/falla
+  if ([
+    'no aplica',
+    'n/a',
+    'na',
+    'sin registrar',
+    'ninguno',
+    'si',
+    'buena',
+    'bueno',
+    'correcto',
+    'correcta',
+    'operando',
+    'operativo',
+    'operativa',
+    'funciona',
+    'si, funciona',
+    'instalada',
+    'instalado',
+    'presente',
+    'conectado',
+    'conectada',
+    'sin fallas',
+    'sin falla'
+  ].includes(s)) {
+    return false
+  }
+
+  if (s === 'no') return true
+
   return [
-    'no',
     'danado',
     'danada',
     'faltante',
@@ -388,7 +418,10 @@ export const generarReporteGeneralSemaforosPDF = async ({
           peatonales: 0,
           total: 0,
           buenEstado: 0,
-          conDetalle: 0
+          conDetalle: 0,
+          tapaFaltante: 0,
+          tapaDanada: 0,
+          cimentacion: 0
         }
       }
       postesPorModelo[modeloPoste].total += 1
@@ -406,6 +439,12 @@ export const generarReporteGeneralSemaforosPDF = async ({
       if (esEstadoNegativo(tapaReg)) {
         posteTieneDetalle = true
         cFallas += 1
+        const tapaNorm = normalizarTexto(tapaReg)
+        if (tapaNorm.includes('faltante') || tapaNorm.includes('sin tapa') || tapaNorm === 'no') {
+          postesPorModelo[modeloPoste].tapaFaltante += 1
+        } else {
+          postesPorModelo[modeloPoste].tapaDanada += 1
+        }
         const concepto = 'Tapa de Registro de Poste'
         registrarMaterial(concepto, cruceroNombre, false, 1)
         otrosDefectosDetalle.push({
@@ -420,6 +459,7 @@ export const generarReporteGeneralSemaforosPDF = async ({
       if (esEstadoNegativo(poste.cimientoCompleto)) {
         posteTieneDetalle = true
         cFallas += 1
+        postesPorModelo[modeloPoste].cimentacion += 1
         const concepto = 'Cimentación / Espárragos de Poste'
         const detalleEsp = poste.cimientoCuantosEsparragos ? ` (${poste.cimientoCuantosEsparragos})` : ''
         registrarMaterial(concepto, cruceroNombre, true, 1)
@@ -828,11 +868,22 @@ export const generarReporteGeneralSemaforosPDF = async ({
   y = dibujarBarraSeccion(doc, y, 'II. INVENTARIO DE POSTES POR MODELO', `${totalPostes} postes`)
 
   const filasPostes = Object.values(postesPorModelo).sort((a, b) => b.total - a.total)
+  const formatearDanoPoste = (tFalt, tDan, cim) => {
+    const partes = []
+    if (tFalt > 0) partes.push(`${tFalt} tapa faltante`)
+    if (tDan > 0) partes.push(`${tDan} tapa dañada`)
+    if (cim > 0) partes.push(`${cim} cimentación`)
+    return partes.length > 0 ? partes.join(' · ') : 'Sin daño'
+  }
+  const totalTapaFalt = filasPostes.reduce((s, p) => s + p.tapaFaltante, 0)
+  const totalTapaDan = filasPostes.reduce((s, p) => s + p.tapaDanada, 0)
+  const totalCimPoste = filasPostes.reduce((s, p) => s + p.cimentacion, 0)
+
   if (filasPostes.length > 0) {
     autoTable(doc, {
       startY: y,
       margin: { top: 11, bottom: 14, left: 14, right: 14 },
-      head: [['Modelo de Poste', 'Tipo', 'Vehiculares', 'Peatonales', 'Total', '% del Total', 'Con Daño Físico']],
+      head: [['Modelo de Poste', 'Tipo', 'Vehic.', 'Peat.', 'Total', '%', 'Daño Físico (Detalle)']],
       body: [
         ...filasPostes.map((p) => {
           const tipoTxt = p.vehiculares > 0 && p.peatonales > 0
@@ -841,31 +892,54 @@ export const generarReporteGeneralSemaforosPDF = async ({
               ? 'Peatonal'
               : 'Vehicular / Mixto'
           const pct = totalPostes > 0 ? `${((p.total / totalPostes) * 100).toFixed(1)}%` : '0%'
-          return [p.modelo, tipoTxt, p.vehiculares, p.peatonales, p.total, pct, p.conDetalle]
+          return [
+            p.modelo,
+            tipoTxt,
+            p.vehiculares,
+            p.peatonales,
+            p.total,
+            pct,
+            formatearDanoPoste(p.tapaFaltante, p.tapaDanada, p.cimentacion)
+          ]
         }),
-        ['TOTAL GENERAL', '—', totalPostesVehiculares, totalPostesPeatonales, totalPostes, '100%', filasPostes.reduce((s, p) => s + p.conDetalle, 0)]
+        [
+          'TOTAL GENERAL',
+          '—',
+          totalPostesVehiculares,
+          totalPostesPeatonales,
+          totalPostes,
+          '100%',
+          formatearDanoPoste(totalTapaFalt, totalTapaDan, totalCimPoste)
+        ]
       ],
       theme: 'grid',
-      styles: { fontSize: 7.6, cellPadding: 1.7, textColor: GRIS_TEXTO, lineColor: [226, 232, 240], lineWidth: 0.2 },
+      styles: { fontSize: 7.4, cellPadding: 1.65, textColor: GRIS_TEXTO, lineColor: [226, 232, 240], lineWidth: 0.2 },
       headStyles: { fillColor: [241, 245, 249], textColor: VINO, fontStyle: 'bold', halign: 'center' },
       columnStyles: {
-        0: { fontStyle: 'bold', textColor: [15, 23, 42] },
-        1: { halign: 'center' },
-        2: { halign: 'center' },
-        3: { halign: 'center' },
-        4: { halign: 'center', fontStyle: 'bold', textColor: VINO },
-        5: { halign: 'center' },
-        6: { halign: 'center', fontStyle: 'bold' }
+        0: { fontStyle: 'bold', textColor: [15, 23, 42], cellWidth: 25 },
+        1: { halign: 'center', cellWidth: 28 },
+        2: { halign: 'center', cellWidth: 14 },
+        3: { halign: 'center', cellWidth: 14 },
+        4: { halign: 'center', fontStyle: 'bold', textColor: VINO, cellWidth: 14 },
+        5: { halign: 'center', cellWidth: 15 },
+        6: { halign: 'left', fontStyle: 'bold', cellWidth: 78 }
       },
       didParseCell: (data) => {
         if (data.section === 'body' && data.row.index === filasPostes.length) {
           data.cell.styles.fillColor = [248, 250, 252]
           data.cell.styles.fontStyle = 'bold'
           data.cell.styles.textColor = VINO
+          return
         }
-        if (data.section === 'body' && data.column.index === 6 && Number(data.cell.raw) > 0 && data.row.index < filasPostes.length) {
-          data.cell.styles.textColor = [185, 28, 28]
-          data.cell.styles.fillColor = [254, 242, 242]
+        if (data.section === 'body' && data.column.index === 6 && data.row.index < filasPostes.length) {
+          const val = String(data.cell.raw || '')
+          if (val !== 'Sin daño') {
+            data.cell.styles.textColor = [185, 28, 28]
+            data.cell.styles.fillColor = [254, 242, 242]
+          } else {
+            data.cell.styles.textColor = [6, 95, 70]
+            data.cell.styles.fontStyle = 'normal'
+          }
         }
       }
     })
@@ -873,7 +947,7 @@ export const generarReporteGeneralSemaforosPDF = async ({
     doc.setFontSize(6.6)
     doc.setFont(undefined, 'italic')
     doc.setTextColor(...GRIS_SUAVE)
-    doc.text('* Con Daño Físico: postes con tapa de registro dañada/faltante o cimentación incompleta.', 14, y)
+    doc.text('* Daño Físico detalla tapas de registro faltantes/dañadas y cimentaciones incompletas (los postes con tapa "No aplica" no cuentan como daño).', 14, y)
     doc.setFont(undefined, 'normal')
     y += 4
   } else {
