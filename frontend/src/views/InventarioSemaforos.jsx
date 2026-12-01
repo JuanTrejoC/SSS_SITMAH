@@ -8,6 +8,7 @@ import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { API_BASE_URL } from '../config'
 import { useAuth } from '../context/AuthContext'
 import { mostrarAlertaError, verificarConexion } from '../utils/conexionUtils'
+import { generarReporteGeneralSemaforosPDF } from '../utils/reporteGeneralSemaforosPdf'
 import MapaInteractivoUbicacion from '../components/MapaInteractivoUbicacion'
 import {
   FaRoad, FaPlus, FaEdit, FaTrashAlt, FaBoxes, FaEye,
@@ -470,13 +471,13 @@ const obtenerConfigColorLed = (color) => {
 
   // 1. Flechas
   if (lower.includes('flecha verde')) {
-    return { valor: 'Flecha Verde', label: 'Flecha Verde', color: '#16A34A', bg: '#DCFCE7', dotBg: '#4ADE80', border: '#10B981', isArrow: true, simbolo: '↗', shadow: 'rgba(16, 185, 129, 0.4)' }
+    return { valor: 'Flecha Verde', label: 'Flecha Verde', color: '#16A34A', bg: '#DCFCE7', dotBg: '#22C55E', border: '#10B981', isArrow: true, simbolo: '↗', shadow: 'rgba(16, 185, 129, 0.4)' }
   }
   if (lower.includes('flecha roja') || lower.includes('flecha rojo')) {
-    return { valor: 'Flecha Roja', label: 'Flecha Roja', color: '#DC2626', bg: '#FEE2E2', dotBg: '#FCA5A5', border: '#DC2626', isArrow: true, simbolo: '↗', shadow: 'rgba(185, 28, 28, 0.4)' }
+    return { valor: 'Flecha Roja', label: 'Flecha Roja', color: '#DC2626', bg: '#FEE2E2', dotBg: '#EF4444', border: '#DC2626', isArrow: true, simbolo: '↗', shadow: 'rgba(239, 68, 68, 0.4)' }
   }
   if (lower.includes('flecha ambar') || lower.includes('flecha amarill')) {
-    return { valor: 'Flecha Ámbar', label: 'Flecha Ámbar', color: '#D97706', bg: '#FEF3C7', dotBg: '#FBBF24', border: '#F59E0B', isArrow: true, simbolo: '↗', shadow: 'rgba(245, 158, 11, 0.4)' }
+    return { valor: 'Flecha Ámbar', label: 'Flecha Ámbar', color: '#D97706', bg: '#FEF3C7', dotBg: '#F59E0B', border: '#F59E0B', isArrow: true, simbolo: '↗', shadow: 'rgba(245, 158, 11, 0.4)' }
   }
 
   // 2. Bicicleta (Verde, Amarilla, Roja)
@@ -514,16 +515,16 @@ const obtenerConfigColorLed = (color) => {
 
   // 5. Básicos
   if (lower.includes('amarill') || lower.includes('ambar')) {
-    return { valor: 'Amarillo', label: 'Amarillo', color: '#D97706', bg: '#FEF3C7', border: '#F59E0B', isArrow: false, simbolo: '', shadow: 'rgba(245, 158, 11, 0.4)' }
+    return { valor: 'Amarillo', label: 'Amarillo', color: '#D97706', bg: '#FEF3C7', dotBg: '#F59E0B', border: '#F59E0B', isArrow: false, simbolo: '', shadow: 'rgba(245, 158, 11, 0.4)' }
   }
   if (lower.includes('verd')) {
-    return { valor: 'Verde', label: 'Verde', color: '#16A34A', bg: '#DCFCE7', border: '#22C55E', isArrow: false, simbolo: '', shadow: 'rgba(16, 185, 129, 0.4)' }
+    return { valor: 'Verde', label: 'Verde', color: '#16A34A', bg: '#DCFCE7', dotBg: '#10B981', border: '#22C55E', isArrow: false, simbolo: '', shadow: 'rgba(16, 185, 129, 0.4)' }
   }
   if (lower.includes('ningun')) {
-    return { valor: 'Ninguno', label: 'Ninguno', color: '#94A3B8', bg: '#F1F5F9', border: '#CBD5E1', isArrow: false, simbolo: '', shadow: 'transparent' }
+    return { valor: 'Ninguno', label: 'Ninguno', color: '#94A3B8', bg: '#F1F5F9', dotBg: '#94A3B8', border: '#CBD5E1', isArrow: false, simbolo: '', shadow: 'transparent' }
   }
   // Por defecto 'Rojo' con configuración garantizada
-  return { valor: 'Rojo', label: 'Rojo', color: '#DC2626', bg: '#FEE2E2', border: '#EF4444', isArrow: false, simbolo: '', shadow: 'rgba(239, 68, 68, 0.4)' }
+  return { valor: 'Rojo', label: 'Rojo', color: '#DC2626', bg: '#FEE2E2', dotBg: '#EF4444', border: '#EF4444', isArrow: false, simbolo: '', shadow: 'rgba(239, 68, 68, 0.4)' }
 }
 
 const extraerListaCabezales = (item) => {
@@ -3407,6 +3408,77 @@ export default function InventarioSemaforos() {
     }
   }
 
+  const exportarReporteGeneralDiagnosticoPdf = async () => {
+    try {
+      Swal.fire({
+        title: 'Generando Reporte General PDF...',
+        text: 'Analizando postes, cabezales, LEDs y existencias en almacén.',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      })
+
+      let lista = hayFiltroControladorActivo
+        ? controladoresFiltrados
+        : (todosLosControladores && todosLosControladores.length > 0 ? todosLosControladores : controladores)
+
+      // Consultar la lista completa si no hay filtro activo y faltan registros por paginación
+      if (!hayFiltroControladorActivo && (!lista || lista.length < totalControladores || lista.length <= 10)) {
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/inventario/controladores?page=1&limit=1000`, {
+            headers: { 'Authorization': `Bearer ${user.token}` }
+          })
+          const json = await res.json().catch(() => ({}))
+          if (res.ok && json.data?.items?.length) {
+            lista = json.data.items
+            setTodosLosControladores(lista)
+          }
+        } catch (e) {
+          console.warn('Fallback a controladores locales para reporte general:', e)
+        }
+      }
+
+      if (!lista || lista.length === 0) {
+        Swal.close()
+        Swal.fire('Atención', 'No hay controladores para generar el reporte general.', 'warning')
+        return
+      }
+
+      // Obtener existencias actualizadas de semáforos para el cruce contra stock
+      let stockActual = existencias || []
+      try {
+        const resStock = await fetch(`${API_BASE_URL}/api/inventario/existencias?tipoInventario=semaforos`, {
+          headers: { 'Authorization': `Bearer ${user.token}` }
+        })
+        const jsonStock = await resStock.json().catch(() => ({}))
+        if (resStock.ok && jsonStock.ok && Array.isArray(jsonStock.data)) {
+          stockActual = jsonStock.data
+          setExistencias(stockActual)
+        }
+      } catch (e) {
+        console.warn('Usando existencias locales para el cruce de stock:', e)
+      }
+
+      const partesFiltro = []
+      if (filtroModeloControlador) partesFiltro.push(`Modelo: ${filtroModeloControlador}`)
+      if (busquedaControlador && busquedaControlador.trim()) partesFiltro.push(`Búsqueda: "${busquedaControlador.trim()}"`)
+
+      await generarReporteGeneralSemaforosPDF({
+        controladores: lista,
+        existencias: stockActual,
+        normalizarPostesDetalle,
+        obtenerConfigColorLed,
+        filtroTexto: partesFiltro.join(' · '),
+        usuario: user?.nombre || user?.email || 'Administrador SITRAC-H'
+      })
+
+      Swal.close()
+    } catch (err) {
+      console.error('Error al generar Reporte General Semafórico PDF:', err)
+      Swal.close()
+      Swal.fire('Error', 'No se pudo generar el Reporte General en PDF.', 'error')
+    }
+  }
+
   const exportarControladoresPdf = async () => {
     let lista = hayFiltroControladorActivo
       ? controladoresFiltrados
@@ -4968,6 +5040,20 @@ export default function InventarioSemaforos() {
             </button>
 
             <button
+              onClick={exportarReporteGeneralDiagnosticoPdf}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#BC955B', color: 'white',
+                border: 'none', padding: '0.65rem 1.25rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer',
+                boxShadow: '0 4px 6px rgba(188,149,91,0.25)', transition: 'background-color 0.2s', fontSize: '0.95rem'
+              }}
+              onMouseOver={e => e.currentTarget.style.backgroundColor = '#a37e47'}
+              onMouseOut={e => e.currentTarget.style.backgroundColor = '#BC955B'}
+              title="Generar Reporte General en PDF con postes por modelo, cabezales, LEDs fundidos, ubicaciones y clasificación Cambio (stock) vs. Necesita compra"
+            >
+              <FaFilePdf /> Reporte General (PDF) {hayFiltroControladorActivo ? `(${controladoresFiltrados.length})` : ''}
+            </button>
+
+            <button
               onClick={() => { resetControladorForm(); cargarCatalogos(); setModalControladorAbierto(true); }}
               style={{
                 display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#691B31', color: 'white',
@@ -5852,47 +5938,98 @@ export default function InventarioSemaforos() {
                           }
 
                           let s3_v = 0, s3_r = 0, s3_a = 0
-                          let s4_v = 0, s4_r = 0, s4_a = 0, s4_fl = 0
-                          let color4to = 'Flecha Verde'
+                          let s4_v = 0, s4_r = 0, s4_a = 0
+                          const s3Especiales = {}
+                          const s4Especiales = {}
+
+                          const acumularLed = (led, esCuatro) => {
+                            const cfg = obtenerConfigColorLed(led?.color)
+                            if (cfg.valor === 'Ninguno') return
+                            if (cfg.isArrow || cfg.isBike || cfg.isBus || cfg.isClock) {
+                              const mapa = esCuatro ? s4Especiales : s3Especiales
+                              mapa[cfg.valor] = (mapa[cfg.valor] || 0) + 1
+                            } else if (cfg.valor === 'Verde') {
+                              if (esCuatro) s4_v++
+                              else s3_v++
+                            } else if (cfg.valor === 'Rojo') {
+                              if (esCuatro) s4_r++
+                              else s3_r++
+                            } else if (cfg.valor === 'Amarillo') {
+                              if (esCuatro) s4_a++
+                              else s3_a++
+                            }
+                          }
 
                           if (cabezales.length > 0) {
                             cabezales.forEach(c => {
                               if (c.numLeds === 3) {
-                                c.leds.forEach(l => {
-                                  if (l.color === 'Verde') s3_v++
-                                  else if (l.color === 'Rojo') s3_r++
-                                  else if (l.color === 'Amarillo') s3_a++
-                                })
+                                c.leds.forEach(l => acumularLed(l, false))
                               } else if (c.numLeds === 4) {
-                                c.leds.forEach((l, idx) => {
-                                  if (idx === 3) {
-                                    s4_fl++
-                                    if (l.color) color4to = l.color
-                                  } else if (l.color === 'Verde') s4_v++
-                                  else if (l.color === 'Rojo') s4_r++
-                                  else if (l.color === 'Amarillo') s4_a++
-                                })
+                                c.leds.forEach(l => acumularLed(l, true))
                               }
                             })
                           }
 
                           // Fallbacks si no vinieron LEDs detallados en postesDetalle pero sí semaforos3Luces / semaforos4Luces
-                          if (s3_v === 0 && s3_r === 0 && s3_a === 0 && s3 > 0) {
+                          if (s3_v === 0 && s3_r === 0 && s3_a === 0 && Object.keys(s3Especiales).length === 0 && s3 > 0) {
                             s3_v = s3
                             s3_r = s3
                             s3_a = s3
                           }
-                          if (s4_v === 0 && s4_r === 0 && s4_a === 0 && s4 > 0) {
+                          if (s4_v === 0 && s4_r === 0 && s4_a === 0 && Object.keys(s4Especiales).length === 0 && s4 > 0) {
                             s4_v = s4
                             s4_r = s4
                             s4_a = s4
-                            s4_fl = Number(item.totalFlechasVerdes) || Number(item.totalFlechasRojas) || s4
-                            if (Number(item.totalFlechasRojas) > 0 && Number(item.totalFlechasVerdes) === 0) {
-                              color4to = 'Flecha Roja'
-                            }
+                            const flV = Number(item.totalFlechasVerdes) || 0
+                            const flR = Number(item.totalFlechasRojas) || 0
+                            if (flV > 0) s4Especiales['Flecha Verde'] = flV
+                            if (flR > 0) s4Especiales['Flecha Roja'] = flR
+                            if (flV === 0 && flR === 0) s4Especiales['Flecha Verde'] = s4
                           }
 
-                          const cfg4 = obtenerConfigColorLed(color4to)
+                          const renderEspeciales = (mapa, prefijo) =>
+                            Object.entries(mapa).map(([tipoColor, cantidad]) => {
+                              const cfg = obtenerConfigColorLed(tipoColor)
+                              return (
+                                <span
+                                  key={`${prefijo}-${tipoColor}`}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                                  title={`${prefijo} - ${cfg.label}`}
+                                >
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      width: '13px',
+                                      height: '13px',
+                                      borderRadius: '50%',
+                                      backgroundColor: cfg.dotBg || cfg.color,
+                                      color: '#000000',
+                                      fontSize: '8px',
+                                      lineHeight: 1,
+                                      fontWeight: '900',
+                                      boxShadow: `0 0 3px ${cfg.shadow}`
+                                    }}
+                                  >
+                                    {cfg.isArrow ? (
+                                      <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                                        <path
+                                          d="M3 9L9 3M4.5 3H9V7.5"
+                                          stroke="#000000"
+                                          strokeWidth="2.2"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        />
+                                      </svg>
+                                    ) : (
+                                      cfg.simbolo || ''
+                                    )}
+                                  </span>
+                                  <span style={{ fontWeight: '700', color: '#334155', fontSize: '0.88rem' }}>{cantidad}</span>
+                                </span>
+                              )
+                            })
 
                           return (
                             <>
@@ -5924,6 +6061,7 @@ export default function InventarioSemaforos() {
                                           <span style={{ display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', backgroundColor: '#f59e0b', boxShadow: '0 0 3px rgba(245,158,11,0.4)' }}></span>
                                           <span style={{ fontWeight: '700', color: '#334155', fontSize: '0.88rem' }}>{s3_a}</span>
                                         </span>
+                                        {renderEspeciales(s3Especiales, '3L')}
                                       </>
                                     ) : (
                                       <span style={{ fontSize: '0.78rem', color: '#94A3B8', fontStyle: 'italic' }}>—</span>
@@ -5946,27 +6084,7 @@ export default function InventarioSemaforos() {
                                           <span style={{ display: 'inline-block', width: '11px', height: '11px', borderRadius: '50%', backgroundColor: '#f59e0b', boxShadow: '0 0 3px rgba(245,158,11,0.4)' }}></span>
                                           <span style={{ fontWeight: '700', color: '#334155', fontSize: '0.88rem' }}>{s4_a}</span>
                                         </span>
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} title={`${color4to} (4L - Flecha)`}>
-                                          <span
-                                            style={{
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              width: '11px',
-                                              height: '11px',
-                                              borderRadius: '50%',
-                                              backgroundColor: cfg4.dotBg || (cfg4.isArrow ? '#4ADE80' : cfg4.bg),
-                                              color: '#000000',
-                                              fontSize: '7px',
-                                              lineHeight: 1,
-                                              fontWeight: '900',
-                                              boxShadow: `0 0 3px ${cfg4.shadow}`
-                                            }}
-                                          >
-                                            {cfg4.isArrow ? '↗' : ''}
-                                          </span>
-                                          <span style={{ fontWeight: '700', color: '#334155', fontSize: '0.88rem' }}>{s4_fl}</span>
-                                        </span>
+                                        {renderEspeciales(s4Especiales, '4L')}
                                       </>
                                     ) : (
                                       <span style={{ fontSize: '0.78rem', color: '#94A3B8', fontStyle: 'italic' }}>—</span>

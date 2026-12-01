@@ -280,11 +280,11 @@ async function exportar(req, res) {
 
   const reportes = await prisma.reporteSemaforo.findMany({
     where: whereFinal,
-    include: { estacion: true, crucero: true, tipoFalla: true, evidencias: true },
+    include: { estacion: true, crucero: true, tipoFalla: true, atendidoPor: true, evidencias: true },
     orderBy: { id: ordenParam },
   });
 
-  const buffer = await exportarReportesSemaforo(reportes, incluirImagenes);
+  const buffer = await exportarReportesSemaforo(reportes, incluirImagenes, req.query);
 
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename=reportes-semaforo.xlsx');

@@ -1,50 +1,151 @@
 const prisma = require('../config/db');
 
-async function obtenerEstadisticas(filtroTiempo = 'dia') {
-  let fechaFiltro = null;
+function esReporteInfraestructura(r) {
+  const folio = (r.folio || '').toUpperCase();
+  const cat = (r.categoria?.nombre || '').toLowerCase();
+  return folio.startsWith('RI') || cat.includes('infraestructura');
+}
+
+function construirRangoFechas(filtroTiempo, opciones = {}) {
   const ahora = new Date();
+  const { dia, semana, mes, anio } = opciones;
+  const OFFSET_MX_MS = 6 * 3600000; // UTC-6 México Centro
 
   if (filtroTiempo === 'dia') {
-    fechaFiltro = new Date(ahora.setHours(0, 0, 0, 0));
-  } else if (filtroTiempo === 'semana') {
-    const day = ahora.getDay() || 7;
-    if (day !== 1) ahora.setHours(-24 * (day - 1));
-    fechaFiltro = new Date(ahora.setHours(0, 0, 0, 0));
-  } else if (filtroTiempo === 'mes') {
-    fechaFiltro = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
-  } else if (filtroTiempo === 'año') {
-    fechaFiltro = new Date(ahora.getFullYear(), 0, 1);
+    let y = ahora.getFullYear();
+    let m = ahora.getMonth() + 1;
+    let d = ahora.getDate();
+
+    if (dia && /^\d{4}-\d{2}-\d{2}$/.test(dia)) {
+      const partes = dia.split('-').map(Number);
+      y = partes[0];
+      m = partes[1];
+      d = partes[2];
+    }
+
+    const inicio = new Date(Date.UTC(y, m - 1, d, 6, 0, 0, 0));
+    const fin = new Date(Date.UTC(y, m - 1, d + 1, 6, 0, 0, 0));
+    const prevInicio = new Date(Date.UTC(y, m - 1, d - 1, 6, 0, 0, 0));
+    return {
+      actual: { gte: inicio, lt: fin },
+      anterior: { gte: prevInicio, lt: inicio },
+      etiquetaAnterior: 'vs día ant.'
+    };
   }
 
-  const whereOficina = fechaFiltro ? { createdAt: { gte: fechaFiltro } } : {};
-  const whereSemaforo = fechaFiltro ? { createdAt: { gte: fechaFiltro } } : {};
+  if (filtroTiempo === 'semana') {
+    let inicio;
+    if (semana && /^\d{4}-W\d{1,2}$/.test(semana)) {
+      const match = semana.match(/^(\d{4})-W(\d{1,2})$/);
+      const year = parseInt(match[1], 10);
+      const week = parseInt(match[2], 10);
+      const jan4 = new Date(Date.UTC(year, 0, 4));
+      const dayOfWeek = jan4.getUTCDay() || 7;
+      const lunesSemana1 = new Date(Date.UTC(year, 0, 4 - dayOfWeek + 1));
+      inicio = new Date(lunesSemana1.getTime() + (week - 1) * 7 * 24 * 3600000 + OFFSET_MX_MS);
+    } else {
+      const local = new Date(ahora);
+      const day = local.getDay() || 7;
+      local.setDate(local.getDate() - (day - 1));
+      inicio = new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate(), 6, 0, 0, 0));
+    }
+
+    const fin = new Date(inicio.getTime() + 7 * 24 * 3600000);
+    const prevInicio = new Date(inicio.getTime() - 7 * 24 * 3600000);
+    return {
+      actual: { gte: inicio, lt: fin },
+      anterior: { gte: prevInicio, lt: inicio },
+      etiquetaAnterior: 'vs semana ant.'
+    };
+  }
+
+  if (filtroTiempo === 'mes') {
+    const y = Number(anio) || ahora.getFullYear();
+    const m = Number(mes) || (ahora.getMonth() + 1);
+    const inicio = new Date(Date.UTC(y, m - 1, 1, 6, 0, 0, 0));
+    const fin = new Date(Date.UTC(y, m, 1, 6, 0, 0, 0));
+    const prevInicio = new Date(Date.UTC(y, m - 2, 1, 6, 0, 0, 0));
+    return {
+      actual: { gte: inicio, lt: fin },
+      anterior: { gte: prevInicio, lt: inicio },
+      etiquetaAnterior: 'vs mes ant.'
+    };
+  }
+
+  if (filtroTiempo === 'año') {
+    const y = Number(anio) || ahora.getFullYear();
+    const inicio = new Date(Date.UTC(y, 0, 1, 6, 0, 0, 0));
+    const fin = new Date(Date.UTC(y + 1, 0, 1, 6, 0, 0, 0));
+    const prevInicio = new Date(Date.UTC(y - 1, 0, 1, 6, 0, 0, 0));
+    return {
+      actual: { gte: inicio, lt: fin },
+      anterior: { gte: prevInicio, lt: inicio },
+      etiquetaAnterior: 'vs año ant.'
+    };
+  }
+
+  return { actual: null, anterior: null, etiquetaAnterior: null };
+}
+
+function calcularMetricasBase(lista) {
+  const total = lista.length;
+  const resueltos = lista.filter(r => r.estado === 'resuelto').length;
+  const tasa = total > 0 ? Math.round((resueltos / total) * 1000) / 10 : 0;
+
+  let sumaResMs = 0;
+  let conteoRes = 0;
+  let conFirma = 0;
+
+  lista.forEach(r => {
+    if (r.estado === 'resuelto') {
+      if (r.tieneFirma) conFirma++;
+      if (r.fechaResolucion) {
+        const diff = Math.max(0, new Date(r.fechaResolucion).getTime() - new Date(r.fecha).getTime());
+        sumaResMs += diff;
+        conteoRes++;
+      }
+    }
+  });
+
+  const mttrHoras = conteoRes > 0 ? Math.round((sumaResMs / conteoRes / 3600000) * 10) / 10 : 0;
+  const pctFirma = resueltos > 0 ? Math.round((conFirma / resueltos) * 100) : 0;
+
+  return { total, resueltos, tasa, mttrHoras, pctFirma };
+}
+
+async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rangoOpciones = {}) {
+  const moduloNormalizado = ['todos', 'oficina', 'semaforo', 'infraestructura'].includes(modulo)
+    ? modulo
+    : 'todos';
+
+  const ahora = new Date();
+  const { actual: rangoActual, anterior: rangoAnterior, etiquetaAnterior } = construirRangoFechas(
+    filtroTiempo,
+    rangoOpciones
+  );
+
+  const whereOficina = rangoActual ? { createdAt: rangoActual } : {};
+  const whereSemaforo = rangoActual ? { createdAt: rangoActual } : {};
+
+  const whereOficinaPrev = rangoAnterior ? { createdAt: rangoAnterior } : null;
+  const whereSemaforoPrev = rangoAnterior ? { createdAt: rangoAnterior } : null;
 
   const [
-    totalOficina,
-    totalSemaforo,
-    enProcesoOficina,
-    enProcesoSemaforo,
-    resueltosOficina,
-    resueltosSemaforo,
-    resueltosOficinaData,
-    resueltosSemaforoData,
     reportesOficinaList,
     reportesSemaforoList,
+    historialList,
+    equiposTecnologicosTotal,
+    equiposTecnologicosActivos,
+    controladoresSemaforoTotal,
+    existenciasList,
+    mobiliarioTotal,
+    resguardosList,
+    piezasOficinaList,
+    piezasSemaforoCount,
+    reemplazosEquipoList,
+    prevOficinaList,
+    prevSemaforoList
   ] = await Promise.all([
-    prisma.reporteOficina.count({ where: whereOficina }),
-    prisma.reporteSemaforo.count({ where: whereSemaforo }),
-    prisma.reporteOficina.count({ where: { ...whereOficina, estado: 'en_proceso' } }),
-    prisma.reporteSemaforo.count({ where: { ...whereSemaforo, estado: 'en_proceso' } }),
-    prisma.reporteOficina.count({ where: { ...whereOficina, estado: 'resuelto' } }),
-    prisma.reporteSemaforo.count({ where: { ...whereSemaforo, estado: 'resuelto' } }),
-    prisma.reporteOficina.findMany({
-      where: { ...whereOficina, estado: 'resuelto', fechaResolucion: { not: null } },
-      select: { createdAt: true, fechaResolucion: true },
-    }),
-    prisma.reporteSemaforo.findMany({
-      where: { ...whereSemaforo, estado: 'resuelto', fechaResolucion: { not: null } },
-      select: { createdAt: true, fechaResolucion: true },
-    }),
     prisma.reporteOficina.findMany({
       where: whereOficina,
       include: { categoria: true, cargo: true, area: true, sede: true }
@@ -52,82 +153,600 @@ async function obtenerEstadisticas(filtroTiempo = 'dia') {
     prisma.reporteSemaforo.findMany({
       where: whereSemaforo,
       include: { tipoFalla: true, crucero: true, estacion: true }
-    })
+    }),
+    prisma.historialReporte.findMany({
+      orderBy: { fecha: 'asc' },
+      select: { reporteId: true, tipoReporte: true, estadoNuevo: true, fecha: true }
+    }),
+    prisma.equipoTecnologico.count(),
+    prisma.equipoTecnologico.count({ where: { estatus: 'Activo' } }),
+    prisma.controladorSemaforo.count(),
+    prisma.existenciaComponente.findMany({ select: { cantidad: true, tipoInventario: true } }),
+    prisma.inventarioMobiliario.count(),
+    prisma.resguardo.findMany({ select: { estado: true, archivoFirmado: true, tipoInventario: true } }),
+    prisma.reporteOficinaPieza.findMany({
+      where: rangoActual ? { createdAt: rangoActual } : {},
+      select: { reporteOficinaId: true }
+    }),
+    prisma.reporteSemaforoPieza.count({ where: rangoActual ? { createdAt: rangoActual } : {} }),
+    prisma.reporteOficinaEquipo.findMany({
+      where: rangoActual ? { createdAt: rangoActual } : {},
+      select: { reporteOficinaId: true }
+    }),
+    whereOficinaPrev
+      ? prisma.reporteOficina.findMany({
+          where: whereOficinaPrev,
+          include: { categoria: true }
+        })
+      : Promise.resolve([]),
+    whereSemaforoPrev
+      ? prisma.reporteSemaforo.findMany({
+          where: whereSemaforoPrev
+        })
+      : Promise.resolve([])
   ]);
 
-  const todosResueltos = [...resueltosOficinaData, ...resueltosSemaforoData];
-  let tiempoPromedioHoras = 0;
+  // Separar Oficina (Tecnológicos) vs Infraestructura
+  const soloTecnologicos = [];
+  const soloInfraestructura = [];
+  const idsInfra = new Set();
 
-  if (todosResueltos.length > 0) {
-    const totalMs = todosResueltos.reduce((acc, r) => {
-      return acc + (r.fechaResolucion.getTime() - r.createdAt.getTime());
-    }, 0);
-    tiempoPromedioHoras = Math.round((totalMs / todosResueltos.length / 3600000) * 10) / 10;
+  reportesOficinaList.forEach(r => {
+    if (esReporteInfraestructura(r)) {
+      soloInfraestructura.push(r);
+      idsInfra.add(r.id);
+    } else {
+      soloTecnologicos.push(r);
+    }
+  });
+
+  const contarEstados = (arr) => ({
+    total: arr.length,
+    abierto: arr.filter(r => r.estado === 'abierto').length,
+    en_proceso: arr.filter(r => r.estado === 'en_proceso').length,
+    resuelto: arr.filter(r => r.estado === 'resuelto').length
+  });
+
+  const statsTec = contarEstados(soloTecnologicos);
+  const statsInfra = contarEstados(soloInfraestructura);
+  const statsSem = contarEstados(reportesSemaforoList);
+
+  const mapTec = soloTecnologicos.map(r => ({
+    id: r.id,
+    tipo: 'Oficina',
+    tipoEtiqueta: 'Tecnológicos',
+    folio: r.folio || `RT-${r.id}`,
+    solicitante: r.solicitante,
+    categoria: r.categoria?.nombre || 'Soporte General',
+    cargo: r.cargo?.nombre || 'No especificado',
+    sede: r.sede?.nombre || 'N/A',
+    area: r.area?.nombre || 'N/A',
+    equipo: r.equipo || null,
+    numeroSerie: r.numeroSerie || null,
+    prioridad: r.prioridad || 'media',
+    estado: r.estado,
+    fecha: r.createdAt,
+    updatedAt: r.updatedAt,
+    fechaResolucion: r.fechaResolucion,
+    tieneFirma: Boolean(r.firmaSatisfaccion)
+  }));
+
+  const mapInfra = soloInfraestructura.map(r => ({
+    id: r.id,
+    tipo: 'Infraestructura',
+    tipoEtiqueta: 'Infraestructura',
+    folio: r.folio || `RI-${r.id}`,
+    solicitante: r.solicitante,
+    categoria: r.categoria?.nombre || 'Infraestructura',
+    cargo: r.cargo?.nombre || 'No especificado',
+    sede: r.sede?.nombre || 'N/A',
+    area: r.area?.nombre || 'N/A',
+    equipo: r.equipo || null,
+    numeroSerie: r.numeroSerie || null,
+    prioridad: r.prioridad || 'media',
+    estado: r.estado,
+    fecha: r.createdAt,
+    updatedAt: r.updatedAt,
+    fechaResolucion: r.fechaResolucion,
+    tieneFirma: Boolean(r.firmaSatisfaccion)
+  }));
+
+  const mapSem = reportesSemaforoList.map(r => ({
+    id: r.id,
+    tipo: 'Semáforo',
+    tipoEtiqueta: 'Semáforos',
+    folio: r.folio || `RS-${r.id}`,
+    solicitante: r.jefeTurno,
+    notas: r.descripcion,
+    crucero: r.crucero?.nombre || 'N/A',
+    estacion: r.estacion?.nombre || 'N/A',
+    tipoFalla: r.tipoFalla?.nombre || 'Falla Vial',
+    categoria: r.tipoFalla?.nombre || 'Falla Vial',
+    prioridad: r.prioridad || 'alta',
+    estado: r.estado,
+    fecha: r.createdAt,
+    updatedAt: r.updatedAt,
+    fechaResolucion: r.fechaResolucion,
+    horaDano: r.horaDano,
+    tieneFirma: Boolean(r.firmaSatisfaccion)
+  }));
+
+  let reportesActivos = [];
+  if (moduloNormalizado === 'oficina') {
+    reportesActivos = mapTec;
+  } else if (moduloNormalizado === 'semaforo') {
+    reportesActivos = mapSem;
+  } else if (moduloNormalizado === 'infraestructura') {
+    reportesActivos = mapInfra;
+  } else {
+    reportesActivos = [...mapTec, ...mapInfra, ...mapSem];
+  }
+  reportesActivos.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+
+  const totalActivo = reportesActivos.length;
+  const abiertosActivo = reportesActivos.filter(r => r.estado === 'abierto').length;
+  const enProcesoActivo = reportesActivos.filter(r => r.estado === 'en_proceso').length;
+  const resueltosActivo = reportesActivos.filter(r => r.estado === 'resuelto').length;
+
+  const tasaResolucion = totalActivo > 0
+    ? Math.round((resueltosActivo / totalActivo) * 1000) / 10
+    : 0;
+
+  // MTTR y Cumplimiento de tiempo de respuesta (48 hrs)
+  const SLA_MS = 48 * 3600000;
+  let sumaResolucionMs = 0;
+  let conteoConResolucion = 0;
+  let slaDentro = 0;
+  let slaFuera = 0;
+  let resueltosConFirma = 0;
+
+  reportesActivos.forEach(r => {
+    if (r.estado === 'resuelto') {
+      if (r.tieneFirma) resueltosConFirma++;
+      if (r.fechaResolucion) {
+        const diff = Math.max(0, new Date(r.fechaResolucion).getTime() - new Date(r.fecha).getTime());
+        sumaResolucionMs += diff;
+        conteoConResolucion++;
+        if (diff <= SLA_MS) slaDentro++;
+        else slaFuera++;
+      } else {
+        const diff = Math.max(0, new Date(r.updatedAt).getTime() - new Date(r.fecha).getTime());
+        if (diff <= SLA_MS) slaDentro++;
+        else slaFuera++;
+      }
+    }
+  });
+
+  const tiempoPromedioHoras = conteoConResolucion > 0
+    ? Math.round((sumaResolucionMs / conteoConResolucion / 3600000) * 10) / 10
+    : 0;
+
+  const totalEvaluadosSla = slaDentro + slaFuera;
+  const cumplimientoSla = totalEvaluadosSla > 0
+    ? Math.round((slaDentro / totalEvaluadosSla) * 1000) / 10
+    : 0;
+
+  // Primera Respuesta coherente (siempre <= tiempo de resolución)
+  // Usa el primer cambio real en HistorialReporte para reportes resueltos o en atención,
+  // evitando distorsiones por updatedAt de tickets rezagados sin historial.
+  const primerEventoMap = new Map();
+  historialList.forEach(h => {
+    const key = `${h.tipoReporte}-${h.reporteId}`;
+    if (!primerEventoMap.has(key) && (h.estadoNuevo === 'en_proceso' || h.estadoNuevo === 'resuelto')) {
+      primerEventoMap.set(key, h.fecha);
+    }
+  });
+
+  let sumaPrimeraRespMs = 0;
+  let conteoPrimeraResp = 0;
+
+  reportesActivos.forEach(r => {
+    if (r.estado === 'abierto') return;
+    const tipoKey = r.tipo === 'Semáforo' ? 'semaforo' : 'oficina';
+    const key = `${tipoKey}-${r.id}`;
+    const creadoMs = new Date(r.fecha).getTime();
+    const primeraFecha = primerEventoMap.get(key);
+
+    if (primeraFecha) {
+      let diff = Math.max(0, new Date(primeraFecha).getTime() - creadoMs);
+      // Si el reporte ya fue resuelto, la primera respuesta nunca puede superar su tiempo de resolución
+      if (r.fechaResolucion) {
+        const resDiff = Math.max(0, new Date(r.fechaResolucion).getTime() - creadoMs);
+        diff = Math.min(diff, resDiff);
+      }
+      // Si el reporte sigue en proceso y el historial tiene un salto mayor al MTTR por carga histórica, solo sumar si tiene timestamp válido
+      sumaPrimeraRespMs += diff;
+      conteoPrimeraResp++;
+    } else if (r.estado === 'resuelto' && r.fechaResolucion) {
+      const resDiff = Math.max(0, new Date(r.fechaResolucion).getTime() - creadoMs);
+      sumaPrimeraRespMs += resDiff;
+      conteoPrimeraResp++;
+    }
+  });
+
+  let primeraRespuestaMin = conteoPrimeraResp > 0
+    ? Math.round(sumaPrimeraRespMs / conteoPrimeraResp / 60000)
+    : 0;
+
+  // Garantizar coherencia visual/matemática cuando ambos existen
+  if (tiempoPromedioHoras > 0 && primeraRespuestaMin > Math.round(tiempoPromedioHoras * 60)) {
+    primeraRespuestaMin = Math.round(tiempoPromedioHoras * 60);
   }
 
-  const abiertosOficina = await prisma.reporteOficina.count({ where: { ...whereOficina, estado: 'abierto' } });
-  const abiertosSemaforo = await prisma.reporteSemaforo.count({ where: { ...whereSemaforo, estado: 'abierto' } });
-
-  const reportes = [
-    ...reportesOficinaList.map(r => ({
-      id: r.id,
-      tipo: 'Oficina',
-      folio: r.folio || `OFI-${r.id}`,
-      solicitante: r.solicitante,
-      categoria: r.categoria?.nombre || 'N/A',
-      cargo: r.cargo?.nombre || 'No especificado',
-      sede: r.sede?.nombre || 'N/A',
-      area: r.area?.nombre || 'N/A',
-      equipo: r.equipo || 'N/A',
-      prioridad: r.prioridad,
-      estado: r.estado,
-      fecha: r.createdAt
-    })),
-    ...reportesSemaforoList.map(r => ({
-      id: r.id,
-      tipo: 'Semáforo',
-      folio: r.folio || `SEM-${r.id}`,
-      solicitante: r.jefeTurno,
-      notas: r.descripcion,
-      crucero: r.crucero?.nombre || 'N/A',
-      estacion: r.estacion?.nombre || 'N/A',
-      tipoFalla: r.tipoFalla?.nombre || 'N/A',
-      prioridad: r.prioridad,
+  // Comparativa contra periodo anterior
+  let comparativa = { tieneComparativa: false, etiquetaAnterior: null };
+  if (rangoAnterior) {
+    const prevTec = prevOficinaList.filter(r => !esReporteInfraestructura(r)).map(r => ({
       estado: r.estado,
       fecha: r.createdAt,
-      horaDano: r.horaDano
-    }))
-  ].sort((a, b) => b.fecha - a.fecha);
+      fechaResolucion: r.fechaResolucion,
+      tieneFirma: Boolean(r.firmaSatisfaccion)
+    }));
+    const prevInfra = prevOficinaList.filter(r => esReporteInfraestructura(r)).map(r => ({
+      estado: r.estado,
+      fecha: r.createdAt,
+      fechaResolucion: r.fechaResolucion,
+      tieneFirma: Boolean(r.firmaSatisfaccion)
+    }));
+    const prevSem = prevSemaforoList.map(r => ({
+      estado: r.estado,
+      fecha: r.createdAt,
+      fechaResolucion: r.fechaResolucion,
+      tieneFirma: Boolean(r.firmaSatisfaccion)
+    }));
+
+    const prevActivos = moduloNormalizado === 'oficina'
+      ? prevTec
+      : moduloNormalizado === 'semaforo'
+        ? prevSem
+        : moduloNormalizado === 'infraestructura'
+          ? prevInfra
+          : [...prevTec, ...prevInfra, ...prevSem];
+
+    const mPrev = calcularMetricasBase(prevActivos);
+    const pctFirmaActual = resueltosActivo > 0 ? Math.round((resueltosConFirma / resueltosActivo) * 100) : 0;
+
+    const diffTotal = totalActivo - mPrev.total;
+    const pctTotal = mPrev.total > 0
+      ? Math.round((diffTotal / mPrev.total) * 100)
+      : (totalActivo > 0 ? 100 : 0);
+
+    comparativa = {
+      tieneComparativa: true,
+      etiquetaAnterior,
+      anteriorTotal: mPrev.total,
+      deltaTotal: diffTotal,
+      deltaTotalPct: pctTotal,
+      deltaTasa: Math.round((tasaResolucion - mPrev.tasa) * 10) / 10,
+      deltaMttr: Math.round((tiempoPromedioHoras - mPrev.mttrHoras) * 10) / 10,
+      deltaFirma: pctFirmaActual - mPrev.pctFirma
+    };
+  }
+
+  // Alertas de reportes rezagados (> 48 hrs abiertos o en proceso)
+  const rezagadosLista = reportesActivos
+    .filter(r => r.estado !== 'resuelto')
+    .map(r => {
+      const horasAbierto = Math.max(0, Math.round((ahora.getTime() - new Date(r.fecha).getTime()) / 3600000));
+      return {
+        id: r.id,
+        folio: r.folio,
+        tipo: r.tipo,
+        tipoEtiqueta: r.tipoEtiqueta,
+        ubicacion: r.tipo === 'Semáforo' ? (r.crucero || r.estacion) : `${r.area} · ${r.sede}`,
+        categoria: r.categoria,
+        prioridad: r.prioridad,
+        estado: r.estado,
+        horasAbierto,
+        diasAbierto: Math.floor(horasAbierto / 24)
+      };
+    })
+    .filter(r => r.horasAbierto > 48)
+    .sort((a, b) => b.horasAbierto - a.horasAbierto);
+
+  // Indicador de Reincidencias (equipos o cruceros con >= 2 reportes)
+  const mapaReincidencia = new Map();
+  reportesActivos.forEach(r => {
+    if (r.tipo === 'Semáforo') {
+      const crucero = (r.crucero || '').trim();
+      if (!crucero || crucero === 'N/A') return;
+      const key = `SEM:${crucero.toLowerCase()}`;
+      const curr = mapaReincidencia.get(key) || {
+        nombre: crucero,
+        tipo: 'Crucero semafórico',
+        cantidad: 0,
+        ultimaFecha: r.fecha,
+        fallas: new Set()
+      };
+      curr.cantidad++;
+      if (new Date(r.fecha) > new Date(curr.ultimaFecha)) curr.ultimaFecha = r.fecha;
+      if (r.tipoFalla) curr.fallas.add(r.tipoFalla);
+      mapaReincidencia.set(key, curr);
+    } else {
+      const serie = (r.numeroSerie || '').trim();
+      const equipo = (r.equipo || '').trim();
+      const identificador = serie || equipo;
+      if (!identificador || identificador.toLowerCase() === 'n/a') return;
+      const key = `EQ:${identificador.toLowerCase()}`;
+      const curr = mapaReincidencia.get(key) || {
+        nombre: equipo && serie ? `${equipo} (${serie})` : identificador,
+        tipo: r.tipo === 'Infraestructura' ? 'Infraestructura' : 'Equipo tecnológico',
+        cantidad: 0,
+        ultimaFecha: r.fecha,
+        fallas: new Set()
+      };
+      curr.cantidad++;
+      if (new Date(r.fecha) > new Date(curr.ultimaFecha)) curr.ultimaFecha = r.fecha;
+      if (r.categoria) curr.fallas.add(r.categoria);
+      mapaReincidencia.set(key, curr);
+    }
+  });
+
+  const reincidencias = Array.from(mapaReincidencia.values())
+    .filter(item => item.cantidad >= 2)
+    .sort((a, b) => b.cantidad - a.cantidad)
+    .slice(0, 6)
+    .map(item => ({
+      nombre: item.nombre,
+      tipo: item.tipo,
+      cantidad: item.cantidad,
+      ultimaFecha: item.ultimaFecha,
+      detalle: Array.from(item.fallas).slice(0, 2).join(', ')
+    }));
+
+  // Piezas y reemplazos filtrados por módulo
+  const piezasSoloTec = piezasOficinaList.filter(p => !idsInfra.has(p.reporteOficinaId)).length;
+  const piezasSoloInfra = piezasOficinaList.filter(p => idsInfra.has(p.reporteOficinaId)).length;
+  const reemplazosSoloTec = reemplazosEquipoList.filter(e => !idsInfra.has(e.reporteOficinaId)).length;
+  const reemplazosSoloInfra = reemplazosEquipoList.filter(e => idsInfra.has(e.reporteOficinaId)).length;
+
+  let refaccionesUtilizadas = piezasSoloTec + piezasSoloInfra + piezasSemaforoCount;
+  let reemplazosEquipo = reemplazosSoloTec + reemplazosSoloInfra;
+  if (moduloNormalizado === 'oficina') {
+    refaccionesUtilizadas = piezasSoloTec;
+    reemplazosEquipo = reemplazosSoloTec;
+  } else if (moduloNormalizado === 'semaforo') {
+    refaccionesUtilizadas = piezasSemaforoCount;
+    reemplazosEquipo = 0;
+  } else if (moduloNormalizado === 'infraestructura') {
+    refaccionesUtilizadas = piezasSoloInfra;
+    reemplazosEquipo = reemplazosSoloInfra;
+  }
+
+  // Prioridades del módulo activo
+  const prioridades = ['alta', 'media', 'baja'];
+  const estados = ['resuelto', 'en_proceso', 'abierto'];
+  const porPrioridad = {
+    alta: reportesActivos.filter(r => r.prioridad === 'alta').length,
+    media: reportesActivos.filter(r => r.prioridad === 'media').length,
+    baja: reportesActivos.filter(r => r.prioridad === 'baja').length
+  };
+
+  // Flujo Sankey contextual según el módulo elegido
+  let etiquetaColumnaOrigen = 'Módulo';
+  let getGrupoOrigen = (r) => r.tipoEtiqueta;
+
+  if (moduloNormalizado === 'oficina') {
+    etiquetaColumnaOrigen = 'Categoría';
+    getGrupoOrigen = (r) => r.categoria || 'General';
+  } else if (moduloNormalizado === 'semaforo') {
+    etiquetaColumnaOrigen = 'Tipo de falla';
+    getGrupoOrigen = (r) => r.tipoFalla || 'Falla Vial';
+  } else if (moduloNormalizado === 'infraestructura') {
+    etiquetaColumnaOrigen = 'Sede';
+    getGrupoOrigen = (r) => r.sede || 'General';
+  }
+
+  const conteoOrigenes = {};
+  reportesActivos.forEach(r => {
+    const g = getGrupoOrigen(r);
+    conteoOrigenes[g] = (conteoOrigenes[g] || 0) + 1;
+  });
+
+  const origenesOrdenados = Object.entries(conteoOrigenes).sort((a, b) => b[1] - a[1]);
+  const topOrigenesNombres = new Set(origenesOrdenados.slice(0, 4).map(([k]) => k));
+  const agruparOrigenFinal = (r) => {
+    const g = getGrupoOrigen(r);
+    if (moduloNormalizado === 'todos' || origenesOrdenados.length <= 4) return g;
+    return topOrigenesNombres.has(g) ? g : 'Otros';
+  };
+
+  const origenesMap = {};
+  reportesActivos.forEach(r => {
+    const key = agruparOrigenFinal(r);
+    origenesMap[key] = (origenesMap[key] || 0) + 1;
+  });
+
+  const origenesNodos = Object.entries(origenesMap)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, value]) => ({ id, value }));
+
+  const linksOrigenPrioridad = [];
+  origenesNodos.forEach(({ id: orig }) => {
+    prioridades.forEach(prio => {
+      const count = reportesActivos.filter(r => agruparOrigenFinal(r) === orig && r.prioridad === prio).length;
+      if (count > 0) linksOrigenPrioridad.push({ from: orig, to: prio, value: count });
+    });
+  });
+
+  const linksPrioridadEstado = [];
+  prioridades.forEach(prio => {
+    estados.forEach(est => {
+      const count = reportesActivos.filter(r => r.prioridad === prio && r.estado === est).length;
+      if (count > 0) linksPrioridadEstado.push({ from: prio, to: est, value: count });
+    });
+  });
+
+  // Top 5 Incidencias del módulo activo
+  const conteoIncidencias = {};
+  reportesActivos.forEach(r => {
+    const key = r.categoria || 'Sin Clasificar';
+    if (!conteoIncidencias[key]) {
+      conteoIncidencias[key] = { nombre: key, cantidad: 0, origen: r.tipoEtiqueta };
+    }
+    conteoIncidencias[key].cantidad++;
+  });
+  const topIncidencias = Object.values(conteoIncidencias)
+    .sort((a, b) => b.cantidad - a.cantidad)
+    .slice(0, 5)
+    .map(item => ({
+      ...item,
+      porcentaje: totalActivo > 0 ? Math.round((item.cantidad / totalActivo) * 100) : 0
+    }));
+
+  // Top Áreas, Top Sedes y Top Cruceros
+  const baseOficinaInfra = moduloNormalizado === 'oficina'
+    ? soloTecnologicos
+    : moduloNormalizado === 'infraestructura'
+      ? soloInfraestructura
+      : [...soloTecnologicos, ...soloInfraestructura];
+
+  const conteoAreas = {};
+  const conteoSedes = {};
+  baseOficinaInfra.forEach(r => {
+    const area = r.area?.nombre || 'Dirección General';
+    const sede = r.sede?.nombre || 'Instalación General';
+    conteoAreas[area] = (conteoAreas[area] || 0) + 1;
+    conteoSedes[sede] = (conteoSedes[sede] || 0) + 1;
+  });
+
+  const topAreas = Object.entries(conteoAreas)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([nombre, cantidad]) => ({ nombre, cantidad }));
+
+  const topSedes = Object.entries(conteoSedes)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([nombre, cantidad]) => ({ nombre, cantidad }));
+
+  const conteoCruceros = {};
+  reportesSemaforoList.forEach(r => {
+    const nombre = r.crucero?.nombre || 'Vía Pública';
+    conteoCruceros[nombre] = (conteoCruceros[nombre] || 0) + 1;
+  });
+  const topCruceros = Object.entries(conteoCruceros)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([nombre, cantidad]) => ({ nombre, cantidad }));
+
+  // Tendencia últimos 6 meses del módulo activo
+  const mesesCortos = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const tendenciaMensual = [];
+  for (let i = 5; i >= 0; i--) {
+    const ref = new Date(ahora.getFullYear(), ahora.getMonth() - i, 1);
+    const y = ref.getFullYear();
+    const m = ref.getMonth();
+    const delMes = reportesActivos.filter(r => {
+      const d = new Date(r.fecha);
+      return d.getFullYear() === y && d.getMonth() === m;
+    });
+    tendenciaMensual.push({
+      label: mesesCortos[m],
+      recibidos: delMes.length,
+      resueltos: delMes.filter(r => r.estado === 'resuelto').length
+    });
+  }
+
+  // Resumen de Inventarios y Resguardos
+  const totalUnidadesExistencias = existenciasList.reduce((acc, e) => acc + (e.cantidad || 0), 0);
+  const existenciasBajoStock = existenciasList.filter(e => (e.cantidad || 0) <= 3).length;
+  const resguardosActivos = resguardosList.filter(r => (r.estado || '').toLowerCase() === 'activo').length;
+  const resguardosFirmados = resguardosList.filter(r => Boolean(r.archivoFirmado)).length;
 
   return {
+    modulo: moduloNormalizado,
     totales: {
-      total: totalOficina + totalSemaforo,
-      en_proceso: enProcesoOficina + enProcesoSemaforo,
-      resueltos: resueltosOficina + resueltosSemaforo,
+      total: totalActivo,
+      abiertos: abiertosActivo,
+      en_proceso: enProcesoActivo,
+      resueltos: resueltosActivo,
+    },
+    totalesGenerales: {
+      todos: statsTec.total + statsSem.total + statsInfra.total,
+      oficina: statsTec.total,
+      semaforo: statsSem.total,
+      infraestructura: statsInfra.total
     },
     tiempo_promedio_horas: tiempoPromedioHoras,
-    por_mes: [],
+    por_mes: tendenciaMensual,
     distribucion: {
-      por_tipo: { oficina: totalOficina, semaforo: totalSemaforo },
-      por_estado: {
-        abierto: abiertosOficina + abiertosSemaforo,
-        en_proceso: enProcesoOficina + enProcesoSemaforo,
-        resuelto: resueltosOficina + resueltosSemaforo,
+      por_tipo: {
+        oficina: statsTec.total,
+        semaforo: statsSem.total,
+        infraestructura: statsInfra.total
       },
+      por_estado: {
+        abierto: abiertosActivo,
+        en_proceso: enProcesoActivo,
+        resuelto: resueltosActivo,
+      },
+      por_prioridad: porPrioridad
     },
-    oficina: {
-      total: totalOficina,
-      abierto: abiertosOficina,
-      en_proceso: enProcesoOficina,
-      resuelto: resueltosOficina
+    oficina: statsTec,
+    infraestructura: statsInfra,
+    semaforo: statsSem,
+    kpis: {
+      tasaResolucion,
+      mttrHoras: tiempoPromedioHoras,
+      primeraRespuestaMin,
+      cumplimientoSla,
+      slaDentro,
+      slaFuera,
+      resueltosConFirma,
+      porcentajeFirma: resueltosActivo > 0 ? Math.round((resueltosConFirma / resueltosActivo) * 100) : 0,
+      refaccionesUtilizadas,
+      reemplazosEquipo
     },
-    semaforo: {
-      total: totalSemaforo,
-      abierto: abiertosSemaforo,
-      en_proceso: enProcesoSemaforo,
-      resuelto: resueltosSemaforo
+    comparativa,
+    rezagados: {
+      total: rezagadosLista.length,
+      lista: rezagadosLista.slice(0, 6)
     },
-    reportes: reportes
+    reincidencias,
+    flujoSankey: {
+      etiquetaColumnaOrigen,
+      origenes: origenesNodos,
+      prioridades: [
+        { id: 'alta', label: 'Alta', value: porPrioridad.alta },
+        { id: 'media', label: 'Media', value: porPrioridad.media },
+        { id: 'baja', label: 'Baja', value: porPrioridad.baja }
+      ],
+      estados: [
+        { id: 'resuelto', label: 'Resueltos', value: resueltosActivo },
+        { id: 'en_proceso', label: 'En Proceso', value: enProcesoActivo },
+        { id: 'abierto', label: 'Pendientes', value: abiertosActivo }
+      ],
+      linksOrigenPrioridad,
+      linksPrioridadEstado
+    },
+    topIncidencias,
+    topAreas,
+    topSedes,
+    topCruceros,
+    inventarioResumen: {
+      equiposTecnologicos: {
+        total: equiposTecnologicosTotal,
+        activos: equiposTecnologicosActivos
+      },
+      controladoresSemaforo: {
+        total: controladoresSemaforoTotal
+      },
+      existencias: {
+        registros: existenciasList.length,
+        totalUnidades: totalUnidadesExistencias,
+        bajoStock: existenciasBajoStock
+      },
+      mobiliario: {
+        total: mobiliarioTotal
+      },
+      resguardos: {
+        total: resguardosList.length,
+        activos: resguardosActivos,
+        firmados: resguardosFirmados
+      }
+    },
+    reportes: reportesActivos
   };
 }
 

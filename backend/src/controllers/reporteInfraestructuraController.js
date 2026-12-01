@@ -312,7 +312,7 @@ async function exportar(req, res) {
     orderBy: { id: ordenParam },
   });
 
-  const buffer = await exportarReportesInfraestructura(reportes, incluirImagenes);
+  const buffer = await exportarReportesInfraestructura(reportes, incluirImagenes, req.query);
 
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename=reportes-infraestructura.xlsx');

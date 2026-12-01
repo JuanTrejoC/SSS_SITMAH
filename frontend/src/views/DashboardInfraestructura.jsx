@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { FaEye, FaTrashAlt, FaChevronRight, FaCogs, FaFileExcel, FaWrench, FaBoxes, FaTimes, FaExclamationTriangle, FaCheck } from 'react-icons/fa'
+import { FaEye, FaTrashAlt, FaChevronRight, FaCogs, FaFileExcel, FaFilePdf, FaWrench, FaBoxes, FaTimes, FaExclamationTriangle, FaCheck } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { useAuth } from '../context/AuthContext'
 import { formatFolio } from '../utils/formatFolio'
@@ -8,6 +8,7 @@ import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
+import { generarReporteEjecutivoInfraestructuraPDF } from '../utils/reporteEjecutivoPdf'
 
 export default function DashboardInfraestructura() {
   const { user } = useAuth()
@@ -487,6 +488,29 @@ export default function DashboardInfraestructura() {
     }
   }
 
+  // ✅ GENERAR Y DESCARGAR REPORTE EJECUTIVO PDF CON LOGOS OFICIALES
+  const descargarPDF = async () => {
+    try {
+      Swal.fire({
+        title: 'Generando Reporte PDF',
+        text: 'Estructurando formato ejecutivo con logos oficiales...',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading() }
+      })
+      await generarReporteEjecutivoInfraestructuraPDF(reportesFiltrados, {
+        tipoFiltro: tipoFiltroFecha,
+        diaFiltro,
+        semanaFiltro,
+        mesFiltro,
+        anioFiltro,
+      })
+      Swal.close()
+    } catch (err) {
+      console.error('Error al generar PDF:', err)
+      Swal.fire('Error', 'No se pudo generar el reporte PDF: ' + err.message, 'error')
+    }
+  }
+
   const reportesFiltrados = reportes.filter(r => {
     const coincideBusqueda =
       r.solicitante?.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -853,26 +877,53 @@ export default function DashboardInfraestructura() {
                 </label>
               </div>
 
-              <button
-                onClick={descargarExcel}
-                style={{
-                  backgroundColor: '#BC955B',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '10px',
-                  padding: '0.6rem 1.25rem',
-                  fontWeight: '600',
-                  fontSize: '0.875rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 4px rgba(188, 149, 91, 0.2)'
-                }}
-              >
-                <FaFileExcel /> Exportar a Excel
-              </button>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <button
+                  onClick={descargarExcel}
+                  style={{
+                    backgroundColor: '#BC955B',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '0.6rem 1.15rem',
+                    fontWeight: '600',
+                    fontSize: '0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(188, 149, 91, 0.2)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Exportar a Excel institucional con logos oficiales"
+                >
+                  <FaFileExcel /> Exportar a Excel
+                </button>
+
+                <button
+                  onClick={descargarPDF}
+                  style={{
+                    backgroundColor: '#691B31',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '0.6rem 1.15rem',
+                    fontWeight: '600',
+                    fontSize: '0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 4px rgba(105, 27, 49, 0.25)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Generar y descargar reporte ejecutivo en PDF con logos oficiales"
+                >
+                  <FaFilePdf /> Exportar a PDF
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 // src/views/DashboardOficinas.jsx
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { FaEye, FaTrashAlt, FaChevronRight, FaCogs, FaPlus, FaTimes, FaEdit, FaSyncAlt, FaWrench, FaExclamationTriangle } from 'react-icons/fa'
+import { FaEye, FaTrashAlt, FaChevronRight, FaCogs, FaPlus, FaTimes, FaEdit, FaSyncAlt, FaWrench, FaExclamationTriangle, FaFilePdf, FaFileExcel } from 'react-icons/fa'
 import { useAuth } from '../context/AuthContext'
 import { formatFolio } from '../utils/formatFolio'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -11,6 +11,7 @@ import ModalAsignacionEquipo from '../components/ModalAsignacionEquipo'
 import ModalReemplazoEquipo from '../components/ModalReemplazoEquipo'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
+import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
 
 export default function DashboardOficinas() {
   const { user } = useAuth()
@@ -40,7 +41,7 @@ export default function DashboardOficinas() {
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
   const [modalReemplazoAbierto, setModalReemplazoAbierto] = useState(false)
-  
+
   const [modalAsignacionAbierto, setModalAsignacionAbierto] = useState(false)
 
 
@@ -169,7 +170,7 @@ export default function DashboardOficinas() {
     };
 
     if (reportes.length > 0) {
-      const encontrado = reportes.find(r => 
+      const encontrado = reportes.find(r =>
         (reportId && String(r.id) === String(reportId)) ||
         (folioParam && String(r.folio).toLowerCase() === folioParam.toLowerCase())
       );
@@ -186,15 +187,15 @@ export default function DashboardOficinas() {
       fetch(`${API_BASE_URL}/api/admin/reportes/oficina/${reportId}`, {
         headers: { 'Authorization': `Bearer ${user.token}` }
       })
-      .then(res => res.json())
-      .then(json => {
-        if (json.ok && json.data) {
-          abrirDetalle(json.data);
-          setEstadoFiltro('Todos');
-        }
-      })
-      .catch(err => console.error('Error al cargar reporte por URL:', err))
-      .finally(() => limpiarUrl());
+        .then(res => res.json())
+        .then(json => {
+          if (json.ok && json.data) {
+            abrirDetalle(json.data);
+            setEstadoFiltro('Todos');
+          }
+        })
+        .catch(err => console.error('Error al cargar reporte por URL:', err))
+        .finally(() => limpiarUrl());
     }
   }, [location.search, reportes, user?.token]);
 
@@ -215,14 +216,14 @@ export default function DashboardOficinas() {
           fetch(`${API_BASE_URL}/api/admin/reportes/oficina/${id}`, {
             headers: { 'Authorization': `Bearer ${user.token}` }
           })
-          .then(res => res.json())
-          .then(json => {
-            if (json.ok && json.data) {
-              abrirDetalle(json.data);
-              setEstadoFiltro('Todos');
-            }
-          })
-          .catch(err => console.error('Error al abrir reporte por evento:', err));
+            .then(res => res.json())
+            .then(json => {
+              if (json.ok && json.data) {
+                abrirDetalle(json.data);
+                setEstadoFiltro('Todos');
+              }
+            })
+            .catch(err => console.error('Error al abrir reporte por evento:', err));
         }
       }
     };
@@ -271,7 +272,7 @@ export default function DashboardOficinas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
-  ;
+    ;
 
   const asignarPieza = async () => {
     if (!componenteSeleccionado) {
@@ -320,14 +321,14 @@ export default function DashboardOficinas() {
           ...verDetalle,
           piezasAsignadas: [...(verDetalle.piezasAsignadas || []), nuevaPieza]
         });
-        setReportes(prevReportes => 
-          prevReportes.map(rep => 
-            rep.id === verDetalle.id 
-              ? { ...rep, piezasAsignadas: [...(rep.piezasAsignadas || []), nuevaPieza] } 
+        setReportes(prevReportes =>
+          prevReportes.map(rep =>
+            rep.id === verDetalle.id
+              ? { ...rep, piezasAsignadas: [...(rep.piezasAsignadas || []), nuevaPieza] }
               : rep
           )
         );
-        
+
         cargarInventario();
         Swal.fire('Asignada', 'Pieza asignada correctamente al reporte.', 'success');
       } else {
@@ -356,10 +357,10 @@ export default function DashboardOficinas() {
           ...prev,
           piezasAsignadas: (prev.piezasAsignadas || []).map(p => p.id === piezaId ? { ...p, estadoPiezaReemplazada: nuevoEstado } : p)
         }));
-        setReportes(prevReportes => 
-          prevReportes.map(rep => 
-            rep.id === verDetalle.id 
-              ? { ...rep, piezasAsignadas: (rep.piezasAsignadas || []).map(p => p.id === piezaId ? { ...p, estadoPiezaReemplazada: nuevoEstado } : p) } 
+        setReportes(prevReportes =>
+          prevReportes.map(rep =>
+            rep.id === verDetalle.id
+              ? { ...rep, piezasAsignadas: (rep.piezasAsignadas || []).map(p => p.id === piezaId ? { ...p, estadoPiezaReemplazada: nuevoEstado } : p) }
               : rep
           )
         );
@@ -552,6 +553,29 @@ export default function DashboardOficinas() {
     }
   }
 
+  // ✅ GENERAR Y DESCARGAR REPORTE EJECUTIVO PDF CON LOGOS OFICIALES
+  const descargarPDF = async () => {
+    try {
+      Swal.fire({
+        title: 'Generando Reporte PDF',
+        text: 'Estructurando formato ejecutivo con logos oficiales...',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading() }
+      });
+      await generarReporteEjecutivoOficinaPDF(reportesFiltrados, {
+        tipoFiltro: tipoFiltroFecha,
+        diaFiltro,
+        semanaFiltro,
+        mesFiltro,
+        anioFiltro,
+      });
+      Swal.close();
+    } catch (err) {
+      console.error('Error al generar PDF:', err);
+      Swal.fire('Error', 'No se pudo generar el reporte PDF: ' + err.message, 'error');
+    }
+  }
+
   // ✅ FILTRAR DATOS EN EL FRONTEND
   const reportesFiltrados = reportes.filter(r => {
     const coincideBusqueda =
@@ -657,7 +681,7 @@ export default function DashboardOficinas() {
 
         {/* BARRA DE FILTROS Y BÚSQUEDA */}
         <div style={{ backgroundColor: 'white', padding: '1.35rem', borderRadius: '16px', border: '1px solid #E5E7EB', boxShadow: '0 4px 15px -3px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          
+
           {/* Fila 1: Filtros dropdown */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
             <div>
@@ -668,19 +692,19 @@ export default function DashboardOficinas() {
                   {((tipoFiltroFecha === 'dia' && diaFiltro) ||
                     (tipoFiltroFecha === 'semana' && semanaFiltro) ||
                     (tipoFiltroFecha === 'mes' && (mesFiltro || anioFiltro))) && (
-                    <span
-                      onClick={() => {
-                        setDiaFiltro('')
-                        setSemanaFiltro('')
-                        setMesFiltro('')
-                        setAnioFiltro('')
-                      }}
-                      title="Quitar filtro de fecha"
-                      style={{ marginLeft: '0.5rem', cursor: 'pointer', color: '#DC2626', fontSize: '0.75rem', fontWeight: 'normal', textDecoration: 'underline' }}
-                    >
-                      Limpiar
-                    </span>
-                  )}
+                      <span
+                        onClick={() => {
+                          setDiaFiltro('')
+                          setSemanaFiltro('')
+                          setMesFiltro('')
+                          setAnioFiltro('')
+                        }}
+                        title="Quitar filtro de fecha"
+                        style={{ marginLeft: '0.5rem', cursor: 'pointer', color: '#DC2626', fontSize: '0.75rem', fontWeight: 'normal', textDecoration: 'underline' }}
+                      >
+                        Limpiar
+                      </span>
+                    )}
                 </label>
                 <div style={{ display: 'inline-flex', background: '#F3F4F6', borderRadius: '6px', padding: '2px', gap: '2px' }}>
                   <button
@@ -899,18 +923,18 @@ export default function DashboardOficinas() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
                 <label style={{ fontSize: '0.8rem', color: '#4B5563', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={incluirImagenes} 
+                  <input
+                    type="checkbox"
+                    checked={incluirImagenes}
                     onChange={(e) => setIncluirImagenes(e.target.checked)}
                     style={{ accentColor: '#691B31' }}
                   />
                   Incluir fotos en Excel
                 </label>
                 <label style={{ fontSize: '0.8rem', color: '#4B5563', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
-                  <input 
-                    type="checkbox" 
-                    checked={ordenAscendente} 
+                  <input
+                    type="checkbox"
+                    checked={ordenAscendente}
                     onChange={(e) => setOrdenAscendente(e.target.checked)}
                     style={{ accentColor: '#691B31' }}
                   />
@@ -918,27 +942,30 @@ export default function DashboardOficinas() {
                 </label>
               </div>
 
-              <button
-                onClick={descargarExcel}
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 1.15rem',
-                  backgroundColor: '#059669',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '10px',
-                  fontWeight: '700',
-                  fontSize: '0.875rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                  boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)'
-                }}
-              >
-                <i className="fa-solid fa-file-excel"></i> Exportar a Excel
-              </button>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.6rem', width: '100%' }}>
+                <button
+                  onClick={descargarExcel}
+                  style={{
+                    padding: '0.65rem 1rem',
+                    backgroundColor: '#059669',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '10px',
+                    fontWeight: '700',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Exportar a Excel institucional con logos oficiales"
+                >
+                  <FaFileExcel /> Exportar a Excel
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1028,16 +1055,16 @@ export default function DashboardOficinas() {
                                 cambiarEstado(r.id, nuevoEstado);
                               }
                             }}
-                            style={{ 
-                              padding: '0.35rem 0.6rem', 
-                              border: '1px solid #D1D5DB', 
-                              borderRadius: '8px', 
-                              backgroundColor: r.estado === 'resuelto' ? '#ECFDF5' : r.estado === 'en_proceso' ? '#EFF6FF' : '#FFFBEB', 
+                            style={{
+                              padding: '0.35rem 0.6rem',
+                              border: '1px solid #D1D5DB',
+                              borderRadius: '8px',
+                              backgroundColor: r.estado === 'resuelto' ? '#ECFDF5' : r.estado === 'en_proceso' ? '#EFF6FF' : '#FFFBEB',
                               color: r.estado === 'resuelto' ? '#065F46' : r.estado === 'en_proceso' ? '#1E40AF' : '#92400E',
                               fontWeight: '700',
-                              fontSize: '0.8rem', 
-                              outline: 'none', 
-                              cursor: r.estado === 'resuelto' ? 'not-allowed' : 'pointer' 
+                              fontSize: '0.8rem',
+                              outline: 'none',
+                              cursor: r.estado === 'resuelto' ? 'not-allowed' : 'pointer'
                             }}
                           >
                             <option value="abierto">Pendiente</option>
@@ -1173,8 +1200,8 @@ export default function DashboardOficinas() {
                       </strong>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
                         {evidenciasIniciales.map((ev) => (
-                          <div key={ev.id} style={{ 
-                            border: '1px solid #E5E7EB', borderRadius: '10px', overflow: 'hidden', 
+                          <div key={ev.id} style={{
+                            border: '1px solid #E5E7EB', borderRadius: '10px', overflow: 'hidden',
                             maxWidth: '200px', backgroundColor: 'white'
                           }}>
                             {ev.mimetype?.startsWith('image/') ? (
@@ -1225,7 +1252,7 @@ export default function DashboardOficinas() {
                         marginRight: '0.5rem'
                       }}
                     >
-                      <FaCogs style={{ marginRight: '0.25rem' }}/> Reemplazar Equipo / Componente
+                      <FaCogs style={{ marginRight: '0.25rem' }} /> Reemplazar Equipo / Componente
                     </button>
                     <button
                       type="button"
@@ -1247,23 +1274,23 @@ export default function DashboardOficinas() {
 
                   {/* MENSAJE SI NO HAY NI EQUIPOS NI PIEZAS */}
                   {(!verDetalle.equiposAsignados || verDetalle.equiposAsignados.length === 0) &&
-                   (!verDetalle.piezasAsignadas || verDetalle.piezasAsignadas.length === 0) && (
-                    <div style={{ fontSize: '0.85rem', color: '#9CA3AF', fontStyle: 'italic', padding: '0.5rem 0' }}>
-                      No hay equipos o piezas asignadas a este reporte.
-                    </div>
-                  )}
+                    (!verDetalle.piezasAsignadas || verDetalle.piezasAsignadas.length === 0) && (
+                      <div style={{ fontSize: '0.85rem', color: '#9CA3AF', fontStyle: 'italic', padding: '0.5rem 0' }}>
+                        No hay equipos o piezas asignadas a este reporte.
+                      </div>
+                    )}
 
                   {/* EQUIPOS ASIGNADOS / REEMPLAZADOS */}
                   {verDetalle.equiposAsignados && verDetalle.equiposAsignados.length > 0 && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
                       {verDetalle.equiposAsignados.map((operacion, idx) => (
-                        <div key={'op-' + idx} style={{ 
-                          padding: '0.85rem 1rem', 
-                          backgroundColor: 'white', 
-                          border: '1px solid #E5E7EB', 
-                          borderRadius: '12px', 
-                          display: 'flex', 
-                          alignItems: 'center', 
+                        <div key={'op-' + idx} style={{
+                          padding: '0.85rem 1rem',
+                          backgroundColor: 'white',
+                          border: '1px solid #E5E7EB',
+                          borderRadius: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: '0.75rem',
                           boxShadow: '0 2px 8px -2px rgba(0,0,0,0.05)',
@@ -1275,19 +1302,19 @@ export default function DashboardOficinas() {
                                 {operacion.tipoOperacion}
                               </span>
                             </div>
-                            
+
                             {operacion.tipoOperacion === 'asignacion' ? (
                               <div style={{ fontSize: '0.85rem', color: '#374151', lineHeight: '1.4' }}>
                                 <strong>NUEVO:</strong> {(operacion.equipoNuevo?.tipo || 'Equipo').toUpperCase()} {operacion.equipoNuevo?.marca || ''} {operacion.equipoNuevo?.modelo || ''} (Inv: {operacion.equipoNuevo?.numeroInventario || 'S/N'}, Serie: {operacion.equipoNuevo?.numeroSerie || 'S/S'})
                               </div>
                             ) : (
                               <div style={{ fontSize: '0.85rem', color: '#374151', lineHeight: '1.4' }}>
-                                <strong>VIEJO:</strong> {(operacion.equipoViejo?.tipo || 'Equipo').toUpperCase()} {operacion.equipoViejo?.marca || ''} {operacion.equipoViejo?.modelo || ''} (Inv: {operacion.equipoViejo?.numeroInventario || 'S/N'}, Serie: {operacion.equipoViejo?.numeroSerie || 'S/S'})<br/>
+                                <strong>VIEJO:</strong> {(operacion.equipoViejo?.tipo || 'Equipo').toUpperCase()} {operacion.equipoViejo?.marca || ''} {operacion.equipoViejo?.modelo || ''} (Inv: {operacion.equipoViejo?.numeroInventario || 'S/N'}, Serie: {operacion.equipoViejo?.numeroSerie || 'S/S'})<br />
                                 <strong>NUEVO:</strong> {(operacion.equipoNuevo?.tipo || 'Equipo').toUpperCase()} {operacion.equipoNuevo?.marca || ''} {operacion.equipoNuevo?.modelo || ''} (Inv: {operacion.equipoNuevo?.numeroInventario || 'S/N'}, Serie: {operacion.equipoNuevo?.numeroSerie || 'S/S'})
                               </div>
                             )}
                           </div>
-                          <button 
+                          <button
                             onClick={() => desasignarEquipo(operacion.id)}
                             style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', padding: '0.4rem', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                             title="Revertir operación"
@@ -1304,21 +1331,21 @@ export default function DashboardOficinas() {
                   {verDetalle.piezasAsignadas && verDetalle.piezasAsignadas.length > 0 && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.75rem' }}>
                       {verDetalle.piezasAsignadas.map((asignacion, idx) => (
-                        <div key={idx} style={{ 
-                          padding: '0.85rem 1rem', 
-                          backgroundColor: 'white', 
-                          border: '1px solid #E5E7EB', 
-                          borderRadius: '12px', 
-                          display: 'flex', 
-                          alignItems: 'center', 
+                        <div key={idx} style={{
+                          padding: '0.85rem 1rem',
+                          backgroundColor: 'white',
+                          border: '1px solid #E5E7EB',
+                          borderRadius: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: '0.75rem',
                           boxShadow: '0 2px 8px -2px rgba(0,0,0,0.05)',
                           transition: 'transform 0.2s, box-shadow 0.2s',
                           position: 'relative'
                         }}
-                        onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 4px 12px -2px rgba(0,0,0,0.08)' }}
-                        onMouseOut={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 8px -2px rgba(0,0,0,0.05)' }}
+                          onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 4px 12px -2px rgba(0,0,0,0.08)' }}
+                          onMouseOut={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 8px -2px rgba(0,0,0,0.05)' }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0, flex: 1 }}>
                             <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: 'rgba(105,27,49,0.08)', color: '#691B31', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0 }}>
@@ -1396,21 +1423,21 @@ export default function DashboardOficinas() {
                               boxShadow: '0 2px 8px -2px rgba(0,0,0,0.05)',
                               transition: 'transform 0.2s, box-shadow 0.2s'
                             }}
-                            onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 4px 12px -2px rgba(0,0,0,0.08)' }}
-                            onMouseOut={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 8px -2px rgba(0,0,0,0.05)' }}
+                              onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 4px 12px -2px rgba(0,0,0,0.08)' }}
+                              onMouseOut={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 8px -2px rgba(0,0,0,0.05)' }}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                <div style={{ 
-                                  width: '38px', 
-                                  height: '38px', 
-                                  borderRadius: '10px', 
-                                  backgroundColor: esReparacion ? '#EFF6FF' : '#FEF2F2', 
-                                  color: esReparacion ? '#2563EB' : '#DC2626', 
-                                  display: 'flex', 
-                                  alignItems: 'center', 
-                                  justifyContent: 'center', 
-                                  fontSize: '1.05rem', 
-                                  flexShrink: 0 
+                                <div style={{
+                                  width: '38px',
+                                  height: '38px',
+                                  borderRadius: '10px',
+                                  backgroundColor: esReparacion ? '#EFF6FF' : '#FEF2F2',
+                                  color: esReparacion ? '#2563EB' : '#DC2626',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '1.05rem',
+                                  flexShrink: 0
                                 }}>
                                   <i className="fa-solid fa-wrench"></i>
                                 </div>
@@ -1517,17 +1544,17 @@ export default function DashboardOficinas() {
                 Una vez marcado como <strong>Resuelto</strong>, no podrás volver a cambiar el estado de este reporte.
               </p>
               <div style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center' }}>
-                <button 
-                  onClick={() => setConfirmResuelto({ visible: false, id: null })} 
+                <button
+                  onClick={() => setConfirmResuelto({ visible: false, id: null })}
                   style={{ flex: 1, padding: '0.65rem', backgroundColor: '#F3F4F6', color: '#374151', border: '1px solid #D1D5DB', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}
                 >
                   Cancelar
                 </button>
-                <button 
+                <button
                   onClick={() => {
                     cambiarEstado(confirmResuelto.id, 'resuelto');
                     setConfirmResuelto({ visible: false, id: null });
-                  }} 
+                  }}
                   style={{ flex: 1, padding: '0.65rem', backgroundColor: '#BC955B', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '700', cursor: 'pointer' }}
                 >
                   Aceptar
@@ -1539,7 +1566,7 @@ export default function DashboardOficinas() {
 
       </div>
 
-      <ModalAsignacionEquipo 
+      <ModalAsignacionEquipo
         isOpen={modalAsignacionAbierto}
         onClose={() => setModalAsignacionAbierto(false)}
         reporteId={verDetalle?.id}
@@ -1550,7 +1577,7 @@ export default function DashboardOficinas() {
         }}
       />
 
-      <ModalReemplazoEquipo 
+      <ModalReemplazoEquipo
         isOpen={modalReemplazoAbierto}
         onClose={() => setModalReemplazoAbierto(false)}
         reporteId={verDetalle?.id}

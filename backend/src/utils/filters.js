@@ -9,8 +9,9 @@ function buildReporteFilters(query) {
   if (diaSeleccionado) {
     const [y, m, d] = diaSeleccionado.split('-').map(Number);
     if (y && m && d) {
-      const inicio = new Date(y, m - 1, d, 0, 0, 0, 0);
-      const fin = new Date(y, m - 1, d + 1, 0, 0, 0, 0);
+      // Hora central de México (UTC-6)
+      const inicio = new Date(Date.UTC(y, m - 1, d, 6, 0, 0, 0));
+      const fin = new Date(Date.UTC(y, m - 1, d + 1, 6, 0, 0, 0));
       where.createdAt = { gte: inicio, lt: fin };
     }
   } else if (semana) {
@@ -18,25 +19,27 @@ function buildReporteFilters(query) {
     if (match) {
       const year = parseInt(match[1], 10);
       const week = parseInt(match[2], 10);
-      const jan4 = new Date(year, 0, 4);
-      const dayOfWeek = jan4.getDay() || 7;
-      const lunesSemana1 = new Date(year, 0, 4 - dayOfWeek + 1);
-      const inicio = new Date(lunesSemana1.getTime() + (week - 1) * 7 * 24 * 60 * 60 * 1000);
-      inicio.setHours(0, 0, 0, 0);
+      // Cálculo ISO-8601 estándar con offset México UTC-6
+      const jan4 = new Date(Date.UTC(year, 0, 4));
+      const dayOfWeek = jan4.getUTCDay() || 7;
+      const lunesSemana1 = new Date(Date.UTC(year, 0, 4 - dayOfWeek + 1));
+      const inicio = new Date(lunesSemana1.getTime() + (week - 1) * 7 * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000);
       const fin = new Date(inicio.getTime() + 7 * 24 * 60 * 60 * 1000);
       where.createdAt = { gte: inicio, lt: fin };
     }
   } else if (mes && anio) {
     const m = Number(mes);
     const y = Number(anio);
-    const inicio = new Date(y, m - 1, 1);
-    const fin = new Date(y, m, 1);
+    const inicio = new Date(Date.UTC(y, m - 1, 1, 6, 0, 0, 0));
+    const fin = new Date(Date.UTC(y, m, 1, 6, 0, 0, 0));
     where.createdAt = { gte: inicio, lt: fin };
   } else if (anio) {
     const y = Number(anio);
+    const inicio = new Date(Date.UTC(y, 0, 1, 6, 0, 0, 0));
+    const fin = new Date(Date.UTC(y + 1, 0, 1, 6, 0, 0, 0));
     where.createdAt = {
-      gte: new Date(`${y}-01-01`),
-      lt: new Date(`${y + 1}-01-01`),
+      gte: inicio,
+      lt: fin,
     };
   }
 

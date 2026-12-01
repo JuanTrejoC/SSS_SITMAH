@@ -1,81 +1,544 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { Doughnut } from 'react-chartjs-2'
-import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
-import { FaFilePdf } from 'react-icons/fa'
-import Swal from 'sweetalert2'
-import { jsPDF } from 'jspdf'
-import html2canvas from 'html2canvas'
 import { API_BASE_URL } from '../config'
+import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
+import { generarReporteEstadisticasPDF } from '../utils/reporteEjecutivoPdf'
+import Swal from 'sweetalert2'
+import {
+  Clock,
+  Timer,
+  Monitor,
+  TrafficCone,
+  Package,
+  Armchair,
+  FileCheck2,
+  Building2,
+  Search,
+  Loader2,
+  AlertTriangle,
+  Repeat,
+  Calendar,
+  CheckCircle2,
+  FileDown
+} from 'lucide-react'
 
-ChartJS.register(ArcElement, Tooltip, Legend)
+const COLORS = {
+  guinda: '#691B31',
+  guindaSuave: '#FDF2F4',
+  dorado: '#BC955B',
+  doradoOscuro: '#9A743B',
+  doradoSuave: '#FAF6EE',
+  verde: '#16A34A',
+  verdeOscuro: '#166534',
+  verdeSuave: '#F0FDF4',
+  ambar: '#D97706',
+  ambarSuave: '#FFFBEB',
+  rojo: '#DC2626',
+  rojoSuave: '#FEF2F2',
+  bg: '#F8FAFC',
+  card: '#FFFFFF',
+  border: '#E5E7EB',
+  text: '#111827',
+  textSec: '#4B5563',
+  textMuted: '#6B7280'
+}
+
+const CARD = {
+  backgroundColor: COLORS.card,
+  borderRadius: '12px',
+  border: `1px solid ${COLORS.border}`,
+  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+  padding: '1.25rem'
+}
+
+function formatearTiempoRespuesta(minutos) {
+  if (!minutos || minutos <= 0) return { valor: '0', unidad: 'min' }
+  if (minutos < 60) return { valor: String(minutos), unidad: 'min' }
+  const horas = Math.round((minutos / 60) * 10) / 10
+  return { valor: String(horas), unidad: 'hrs' }
+}
+
+function obtenerFechaIsoLocal(date = new Date()) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function obtenerSemanaIsoActual(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const dayNum = d.getUTCDay() || 7
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum)
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7)
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`
+}
+
+const MESES_OPCIONES = [
+  { value: '1', label: 'Enero' },
+  { value: '2', label: 'Febrero' },
+  { value: '3', label: 'Marzo' },
+  { value: '4', label: 'Abril' },
+  { value: '5', label: 'Mayo' },
+  { value: '6', label: 'Junio' },
+  { value: '7', label: 'Julio' },
+  { value: '8', label: 'Agosto' },
+  { value: '9', label: 'Septiembre' },
+  { value: '10', label: 'Octubre' },
+  { value: '11', label: 'Noviembre' },
+  { value: '12', label: 'Diciembre' }
+]
+
+/**
+ * Etiqueta de variación respecto al periodo anterior
+ */
+function DeltaBadge({ valor, sufijo = '', etiqueta, invertirColor = false }) {
+  if (valor === null || valor === undefined || !etiqueta) return null
+  const esPositivo = valor > 0
+  const esCero = valor === 0
+  const esBueno = esCero ? null : (invertirColor ? !esPositivo : esPositivo)
+  const color = esCero ? COLORS.textMuted : esBueno ? COLORS.verdeOscuro : COLORS.rojo
+  const bg = esCero ? '#F3F4F6' : esBueno ? COLORS.verdeSuave : COLORS.rojoSuave
+  const signo = esPositivo ? '+' : ''
+
+  return (
+    <span style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '3px',
+      fontSize: '0.7rem',
+      fontWeight: 600,
+      color,
+      backgroundColor: bg,
+      padding: '0.12rem 0.45rem',
+      borderRadius: '6px'
+    }}>
+      {signo}{valor}{sufijo} {etiqueta}
+    </span>
+  )
+}
+
+/**
+ * Mini línea de tendencia de reportes resueltos
+ */
+function MiniTendencia({ datos = [] }) {
+  const valores = datos.length > 0 ? datos.map(d => d.resueltos) : [0, 0, 0, 0, 0, 0]
+  const max = Math.max(...valores, 1)
+  const w = 92
+  const h = 28
+  const pad = 3
+
+  const puntos = valores.map((v, i) => {
+    const x = pad + (i / Math.max(valores.length - 1, 1)) * (w - pad * 2)
+    const y = h - pad - (v / max) * (h - pad * 2)
+    return { x, y }
+  })
+
+  const pathD = puntos.map((p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `L ${p.x} ${p.y}`)).join(' ')
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ overflow: 'visible' }}>
+      <path d={pathD} fill="none" stroke={COLORS.verde} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/**
+ * Diagrama de flujo Sankey: Origen dinámico -> Prioridad -> Estatus
+ */
+function DiagramaFlujo({ flujo, total }) {
+  const [hoverLink, setHoverLink] = useState(null)
+
+  const W = 620
+  const H = 225
+  const padY = 16
+  const colX = [145, 325, 495]
+  const nodeW = 12
+  const gap = 12
+
+  const paletaOrigen = [COLORS.guinda, COLORS.dorado, '#4B5563', '#8C2D46', '#9A743B']
+
+  const colColors = {
+    'Tecnológicos': COLORS.guinda,
+    'Semáforos': COLORS.dorado,
+    'Infraestructura': '#4B5563',
+    'alta': '#DC2626',
+    'media': '#D97706',
+    'baja': '#2563EB',
+    'resuelto': COLORS.verde,
+    'en_proceso': COLORS.ambar,
+    'abierto': COLORS.rojo
+  }
+
+  const colLabels = {
+    'Tecnológicos': 'Tecnológicos',
+    'Semáforos': 'Semáforos',
+    'Infraestructura': 'Infraestructura',
+    'alta': 'Alta',
+    'media': 'Media',
+    'baja': 'Baja',
+    'resuelto': 'Resueltos',
+    'en_proceso': 'En Proceso',
+    'abierto': 'Pendientes'
+  }
+
+  const layout = useMemo(() => {
+    if (!flujo || total === 0) return null
+
+    const layoutCol = (items, x, usarPaletaDinamica = false) => {
+      const activos = items.filter(i => i.value > 0)
+      const usableH = H - padY * 2 - Math.max(activos.length - 1, 0) * gap
+      const sum = activos.reduce((a, b) => a + b.value, 0) || 1
+      let y = padY
+      const map = {}
+      activos.forEach((item, idx) => {
+        const h = Math.max(14, (item.value / sum) * usableH)
+        const rawLabel = colLabels[item.id] || item.label || item.id
+        map[item.id] = {
+          id: item.id,
+          label: rawLabel,
+          shortLabel: rawLabel.length > 20 ? `${rawLabel.slice(0, 19)}…` : rawLabel,
+          value: item.value,
+          x,
+          y,
+          h,
+          color: colColors[item.id] || (usarPaletaDinamica ? paletaOrigen[idx % paletaOrigen.length] : COLORS.guinda),
+          outOffset: 0,
+          inOffset: 0
+        }
+        y += h + gap
+      })
+      return map
+    }
+
+    const c0 = layoutCol(flujo.origenes || [], colX[0], true)
+    const c1 = layoutCol(flujo.prioridades || [], colX[1], false)
+    const c2 = layoutCol(flujo.estados || [], colX[2], false)
+
+    const buildRibbons = (links, fromMap, toMap, prefix) => {
+      return (links || []).map((l, idx) => {
+        const src = fromMap[l.from]
+        const dst = toMap[l.to]
+        if (!src || !dst || l.value <= 0) return null
+
+        const srcThick = (l.value / src.value) * src.h
+        const dstThick = (l.value / dst.value) * dst.h
+
+        const y0Top = src.y + src.outOffset
+        const y0Bot = y0Top + srcThick
+        src.outOffset += srcThick
+
+        const y1Top = dst.y + dst.inOffset
+        const y1Bot = y1Top + dstThick
+        dst.inOffset += dstThick
+
+        const x0 = src.x + nodeW
+        const x1 = dst.x
+        const cx = (x0 + x1) / 2
+
+        const path = `
+          M ${x0} ${y0Top}
+          C ${cx} ${y0Top}, ${cx} ${y1Top}, ${x1} ${y1Top}
+          L ${x1} ${y1Bot}
+          C ${cx} ${y1Bot}, ${cx} ${y0Bot}, ${x0} ${y0Bot}
+          Z
+        `
+
+        return {
+          key: `${prefix}-${idx}`,
+          fromLabel: src.label,
+          toLabel: dst.label,
+          value: l.value,
+          path,
+          color: src.color
+        }
+      }).filter(Boolean)
+    }
+
+    return {
+      nodes0: Object.values(c0),
+      nodes1: Object.values(c1),
+      nodes2: Object.values(c2),
+      ribbons: [
+        ...buildRibbons(flujo.linksOrigenPrioridad, c0, c1, 'op'),
+        ...buildRibbons(flujo.linksPrioridadEstado, c1, c2, 'pe')
+      ]
+    }
+  }, [flujo, total])
+
+  if (!layout || total === 0) {
+    return (
+      <div style={{ height: '210px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.textMuted, fontSize: '0.9rem' }}>
+        Sin reportes en este periodo.
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 2rem 0.35rem 0.75rem', fontSize: '0.72rem', fontWeight: 600, color: COLORS.textMuted }}>
+        <span>{flujo?.etiquetaColumnaOrigen || 'Módulo'}</span>
+        <span>Prioridad</span>
+        <span>Estatus</span>
+      </div>
+
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', maxHeight: '235px', display: 'block' }}>
+        {layout.ribbons.map(r => (
+          <path
+            key={r.key}
+            d={r.path}
+            fill={r.color}
+            fillOpacity={hoverLink ? (hoverLink.key === r.key ? 0.45 : 0.08) : 0.22}
+            style={{ cursor: 'pointer', transition: 'fill-opacity 0.15s' }}
+            onMouseEnter={() => setHoverLink(r)}
+            onMouseLeave={() => setHoverLink(null)}
+          />
+        ))}
+
+        {layout.nodes0.map(n => (
+          <g key={`n0-${n.id}`}>
+            <title>{`${n.label}: ${n.value}`}</title>
+            <rect x={n.x} y={n.y} width={nodeW} height={n.h} rx="3" fill={n.color} />
+            <text x={n.x - 8} y={n.y + n.h / 2 - 4} textAnchor="end" fontSize="10.5" fontWeight="600" fill={COLORS.text}>
+              {n.shortLabel}
+            </text>
+            <text x={n.x - 8} y={n.y + n.h / 2 + 10} textAnchor="end" fontSize="10" fill={COLORS.textMuted}>
+              {n.value} ({Math.round((n.value / total) * 100)}%)
+            </text>
+          </g>
+        ))}
+
+        {layout.nodes1.map(n => (
+          <g key={`n1-${n.id}`}>
+            <rect x={n.x} y={n.y} width={nodeW} height={n.h} rx="3" fill={n.color} />
+            <rect
+              x={n.x + nodeW / 2 - 36}
+              y={n.y + n.h / 2 - 10}
+              width="72"
+              height="20"
+              rx="4"
+              fill="#FFFFFF"
+              stroke={COLORS.border}
+              strokeWidth="0.8"
+            />
+            <text x={n.x + nodeW / 2} y={n.y + n.h / 2 + 3.5} textAnchor="middle" fontSize="10" fontWeight="600" fill={COLORS.text}>
+              {n.label}: {n.value}
+            </text>
+          </g>
+        ))}
+
+        {layout.nodes2.map(n => (
+          <g key={`n2-${n.id}`}>
+            <rect x={n.x} y={n.y} width={nodeW} height={n.h} rx="3" fill={n.color} />
+            <text x={n.x + nodeW + 8} y={n.y + n.h / 2 - 4} textAnchor="start" fontSize="11" fontWeight="600" fill={COLORS.text}>
+              {n.label}
+            </text>
+            <text x={n.x + nodeW + 8} y={n.y + n.h / 2 + 10} textAnchor="start" fontSize="10" fill={COLORS.textMuted}>
+              {n.value} ({Math.round((n.value / total) * 100)}%)
+            </text>
+          </g>
+        ))}
+      </svg>
+
+      <div style={{ minHeight: '22px', marginTop: '0.25rem', textAlign: 'center', fontSize: '0.78rem', color: hoverLink ? COLORS.guinda : COLORS.textMuted }}>
+        {hoverLink
+          ? `${hoverLink.fromLabel} → ${hoverLink.toLabel}: ${hoverLink.value} reporte${hoverLink.value === 1 ? '' : 's'}`
+          : 'Coloca el cursor sobre una línea para ver el detalle.'}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Medidor semicircular de cumplimiento de tiempo de respuesta (<= 48 horas)
+ */
+function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0 }) {
+  const clamped = Math.max(0, Math.min(100, porcentaje))
+  const r = 70
+  const cx = 100
+  const cy = 94
+  const circ = Math.PI * r
+  const offset = circ - (clamped / 100) * circ
+
+  const angleRad = Math.PI + (clamped / 100) * Math.PI
+  const nx = cx + 52 * Math.cos(angleRad)
+  const ny = cy + 52 * Math.sin(angleRad)
+
+  const colorNivel = clamped >= 85 ? COLORS.verdeOscuro : clamped >= 60 ? COLORS.doradoOscuro : COLORS.rojo
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <svg viewBox="0 0 200 112" style={{ width: '100%', maxWidth: '220px', overflow: 'visible' }}>
+        <path
+          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+          fill="none"
+          stroke="#E5E7EB"
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+          fill="none"
+          stroke={colorNivel}
+          strokeWidth="14"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+        />
+        <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={COLORS.guinda} strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx={cx} cy={cy} r="5" fill={COLORS.guinda} />
+        <text x={cx - r} y={cy + 15} textAnchor="middle" fontSize="9.5" fill={COLORS.textMuted}>0%</text>
+        <text x={cx + r} y={cy + 15} textAnchor="middle" fontSize="9.5" fill={COLORS.textMuted}>100%</text>
+      </svg>
+
+      <div style={{ textAlign: 'center', marginTop: '-0.2rem' }}>
+        <div style={{ fontSize: '1.85rem', fontWeight: 700, color: colorNivel, lineHeight: 1.1 }}>{clamped}%</div>
+        <div style={{ fontSize: '0.78rem', color: COLORS.textMuted, marginTop: '0.2rem' }}>
+          Atendidos en menos de 48 horas
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', width: '100%', maxWidth: '320px' }}>
+        <div style={{ flex: 1, backgroundColor: COLORS.verdeSuave, border: '1px solid #BBF7D0', borderRadius: '8px', padding: '0.5rem', textAlign: 'center' }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.verdeOscuro }}>En tiempo (≤ 48h)</div>
+          <div style={{ fontSize: '1.15rem', fontWeight: 700, color: COLORS.verdeOscuro }}>{dentro}</div>
+        </div>
+        <div style={{ flex: 1, backgroundColor: COLORS.rojoSuave, border: '1px solid #FECACA', borderRadius: '8px', padding: '0.5rem', textAlign: 'center' }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.rojo }}>Fuera de tiempo</div>
+          <div style={{ fontSize: '1.15rem', fontWeight: 700, color: COLORS.rojo }}>{fuera}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Gráfica de barras mensual (Recibidos vs Resueltos) con etiquetas numéricas encima
+ */
+function GraficaMensual({ meses = [] }) {
+  const maxVal = Math.max(...meses.map(m => Math.max(m.recibidos, m.resueltos)), 1)
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '0.5rem', height: '142px', paddingTop: '0.5rem' }}>
+      {meses.map((m, idx) => {
+        const hRec = Math.max(m.recibidos > 0 ? 12 : 3, Math.round((m.recibidos / maxVal) * 90))
+        const hRes = Math.max(m.resueltos > 0 ? 12 : 3, Math.round((m.resueltos / maxVal) * 90))
+        return (
+          <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: '110px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                {m.recibidos > 0 && (
+                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: COLORS.textSec, lineHeight: 1 }}>
+                    {m.recibidos}
+                  </span>
+                )}
+                <div
+                  title={`${m.label}: ${m.recibidos} recibidos`}
+                  style={{ width: '15px', height: `${hRec}px`, backgroundColor: '#CBD5E1', borderRadius: '3px 3px 0 0' }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                {m.resueltos > 0 && (
+                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: COLORS.guinda, lineHeight: 1 }}>
+                    {m.resueltos}
+                  </span>
+                )}
+                <div
+                  title={`${m.label}: ${m.resueltos} resueltos`}
+                  style={{ width: '15px', height: `${hRes}px`, backgroundColor: COLORS.guinda, borderRadius: '3px 3px 0 0' }}
+                />
+              </div>
+            </div>
+            <span style={{ fontSize: '0.72rem', fontWeight: 600, color: COLORS.textMuted }}>{m.label}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 export default function Estadisticas() {
   const { user } = useAuth()
-  const [filtroTiempo, setFiltroTiempo] = useState('dia')
-  const [filtroLista, setFiltroLista] = useState('total')
-  const [reportesList, setReportesList] = useState([])
-  const [generandoPdf, setGenerandoPdf] = useState(false)
-  const reporteRef = useRef(null)
+  const [moduloFiltro, setModuloFiltro] = useState('todos')
+  const [filtroTiempo, setFiltroTiempo] = useState('todo')
 
-  const [datos, setDatos] = useState({
-    total: 0,
-    pendientes: 0,
-    enProceso: 0,
-    resueltos: 0,
-    tiempoPromedio: 0
-  })
-  const [datosOficina, setDatosOficina] = useState({
-    total: 0,
-    pendientes: 0,
-    enProceso: 0,
-    resueltos: 0
-  })
-  const [datosSemaforo, setDatosSemaforo] = useState({
-    total: 0,
-    pendientes: 0,
-    enProceso: 0,
-    resueltos: 0
-  })
+  const hoy = new Date()
+  const anioActual = hoy.getFullYear()
+  const [diaFiltro, setDiaFiltro] = useState(obtenerFechaIsoLocal(hoy))
+  const [semanaFiltro, setSemanaFiltro] = useState(obtenerSemanaIsoActual(hoy))
+  const [mesFiltro, setMesFiltro] = useState(String(hoy.getMonth() + 1))
+  const [anioFiltro, setAnioFiltro] = useState(String(anioActual))
+  const weekInputRef = useRef(null)
+
+  const aniosDisponibles = [anioActual - 2, anioActual - 1, anioActual, anioActual + 1].map(String)
+
+  const [filtroLista, setFiltroLista] = useState('total')
+  const [tabUbicacion, setTabUbicacion] = useState('areas')
+  const [busqueda, setBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
+  const [generandoPdf, setGenerandoPdf] = useState(false)
+  const [stats, setStats] = useState(null)
+
+  const handleDescargarPDF = async () => {
+    if (!stats || generandoPdf) return
+    try {
+      setGenerandoPdf(true)
+      Swal.fire({
+        title: 'Generando Reporte PDF',
+        text: 'Compilando métricas, gráficas y detalle del periodo...',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      })
+      await generarReporteEstadisticasPDF(stats, {
+        modulo: moduloFiltro,
+        tipoFiltro: filtroTiempo,
+        diaFiltro,
+        semanaFiltro,
+        mesFiltro,
+        anioFiltro
+      })
+      Swal.close()
+    } catch (err) {
+      console.error('Error al generar PDF de estadísticas:', err)
+      Swal.fire('Error', 'No se pudo generar el reporte PDF: ' + err.message, 'error')
+    } finally {
+      setGenerandoPdf(false)
+    }
+  }
+
+  const cambiarModulo = (nuevoModulo) => {
+    setModuloFiltro(nuevoModulo)
+    setFiltroLista('total')
+    if (nuevoModulo === 'semaforo') {
+      setTabUbicacion('cruceros')
+    } else if (nuevoModulo === 'infraestructura') {
+      setTabUbicacion('sedes')
+    } else {
+      setTabUbicacion('areas')
+    }
+  }
 
   useEffect(() => {
     const cargarEstadisticas = async () => {
       if (!user?.token) return
       setCargando(true)
       try {
-        const response = await fetch(`${API_BASE_URL}/api/admin/estadisticas?filtroTiempo=${filtroTiempo}`, {
-          headers: {
-            'Authorization': `Bearer ${user.token}`
-          }
+        let url = `${API_BASE_URL}/api/admin/estadisticas?filtroTiempo=${filtroTiempo}&modulo=${moduloFiltro}`
+        if (filtroTiempo === 'dia' && diaFiltro) {
+          url += `&dia=${diaFiltro}`
+        } else if (filtroTiempo === 'semana' && semanaFiltro) {
+          url += `&semana=${semanaFiltro}`
+        } else if (filtroTiempo === 'mes') {
+          url += `&mes=${mesFiltro}&anio=${anioFiltro}`
+        } else if (filtroTiempo === 'año') {
+          url += `&anio=${anioFiltro}`
+        }
+        const response = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${user.token}` }
         })
         const json = await response.json()
         if (response.ok && json.ok) {
-          const stats = json.data
-          setDatos({
-            total: stats.totales?.total || 0,
-            pendientes: stats.distribucion?.por_estado?.abierto || 0,
-            enProceso: stats.distribucion?.por_estado?.en_proceso || 0,
-            resueltos: stats.distribucion?.por_estado?.resuelto || 0,
-            tiempoPromedio: stats.tiempo_promedio_horas || 0
-          })
-          if (stats.oficina) {
-            setDatosOficina({
-              total: stats.oficina.total || 0,
-              pendientes: stats.oficina.abierto || 0,
-              enProceso: stats.oficina.en_proceso || 0,
-              resueltos: stats.oficina.resuelto || 0
-            })
-          }
-          if (stats.semaforo) {
-            setDatosSemaforo({
-              total: stats.semaforo.total || 0,
-              pendientes: stats.semaforo.abierto || 0,
-              enProceso: stats.semaforo.en_proceso || 0,
-              resueltos: stats.semaforo.resuelto || 0
-            })
-          }
-          setReportesList(stats.reportes || [])
+          setStats(json.data)
         }
       } catch (err) {
         console.error('Error al cargar estadísticas:', err)
@@ -85,460 +548,1315 @@ export default function Estadisticas() {
     }
 
     cargarEstadisticas()
-  }, [user, filtroTiempo])
+  }, [user, filtroTiempo, moduloFiltro, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
-  const getPeriodoTexto = () => {
-    switch (filtroTiempo) {
-      case 'dia': return 'Hoy'
-      case 'semana': return 'Esta Semana'
-      case 'mes': return 'Este Mes'
-      case 'año': return 'Este Año'
-      case 'todo': return 'Todo el Tiempo'
-      default: return filtroTiempo
-    }
+  const totales = stats?.totales || { total: 0, abiertos: 0, en_proceso: 0, resueltos: 0 }
+  const totalesGenerales = stats?.totalesGenerales || { todos: 0, oficina: 0, semaforo: 0, infraestructura: 0 }
+  const comparativa = stats?.comparativa || { tieneComparativa: false }
+  const rezagados = stats?.rezagados || { total: 0, lista: [] }
+  const reincidencias = stats?.reincidencias || []
+
+  const kpis = stats?.kpis || {
+    tasaResolucion: 0,
+    mttrHoras: 0,
+    primeraRespuestaMin: 0,
+    cumplimientoSla: 0,
+    slaDentro: 0,
+    slaFuera: 0,
+    resueltosConFirma: 0,
+    porcentajeFirma: 0,
+    refaccionesUtilizadas: 0,
+    reemplazosEquipo: 0
+  }
+  const oficina = stats?.oficina || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
+  const semaforo = stats?.semaforo || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
+  const infraestructura = stats?.infraestructura || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
+  const inventario = stats?.inventarioResumen || {
+    equiposTecnologicos: { total: 0, activos: 0 },
+    controladoresSemaforo: { total: 0 },
+    existencias: { registros: 0, totalUnidades: 0, bajoStock: 0 },
+    mobiliario: { total: 0 },
+    resguardos: { total: 0, activos: 0, firmados: 0 }
   }
 
-  const handleDescargarPDF = async () => {
-    if (!reporteRef.current) return
+  const primeraRespFmt = formatearTiempoRespuesta(kpis.primeraRespuestaMin)
 
-    try {
-      Swal.fire({
-        title: 'Generando Reporte PDF',
-        text: 'Por favor espere un momento...',
-        allowOutsideClick: false,
-        didOpen: () => Swal.showLoading()
-      })
+  const reportesFiltrados = useMemo(() => {
+    const lista = stats?.reportes || []
+    return lista.filter(r => {
+      if (moduloFiltro === 'todos' && filtroLista !== 'total' && r.tipo !== filtroLista) return false
+      if (!busqueda.trim()) return true
+      const q = busqueda.toLowerCase()
+      return (
+        (r.folio || '').toLowerCase().includes(q) ||
+        (r.solicitante || '').toLowerCase().includes(q) ||
+        (r.area || '').toLowerCase().includes(q) ||
+        (r.crucero || '').toLowerCase().includes(q) ||
+        (r.categoria || '').toLowerCase().includes(q) ||
+        (r.sede || '').toLowerCase().includes(q)
+      )
+    })
+  }, [stats, moduloFiltro, filtroLista, busqueda])
 
-      setGenerandoPdf(true)
-      // Pausa breve para renderizar la vista compacta de 1 sola página
-      await new Promise(r => setTimeout(r, 350))
+  const filtrosPeriodo = [
+    { id: 'dia', label: 'Día' },
+    { id: 'semana', label: 'Semana' },
+    { id: 'mes', label: 'Mes' },
+    { id: 'año', label: 'Año' },
+    { id: 'todo', label: 'Todo el Tiempo' }
+  ]
 
-      const element = reporteRef.current
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
-      })
+  const textoSemanaFormateada = useMemo(() => {
+    if (!semanaFiltro) return 'Seleccionar semana...'
+    const match = semanaFiltro.match(/^(\d{4})-W(\d{1,2})$/)
+    const rango = obtenerRangoSemanaTexto(semanaFiltro)
+    return match ? `Sem. ${match[2]} · ${rango}` : rango
+  }, [semanaFiltro])
 
-      const imgData = canvas.toDataURL('image/png')
-      
-      const doc = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'letter'
-      })
+  const opcionesModulo = [
+    { id: 'todos', label: 'General (Todo)', count: totalesGenerales.todos },
+    { id: 'oficina', label: 'Tecnológicos', count: totalesGenerales.oficina },
+    { id: 'semaforo', label: 'Semafóricos', count: totalesGenerales.semaforo },
+    { id: 'infraestructura', label: 'Infraestructura', count: totalesGenerales.infraestructura }
+  ]
 
-      const pageWidth = doc.internal.pageSize.getWidth()
-      const pageHeight = doc.internal.pageSize.getHeight()
+  const tituloPagina = moduloFiltro === 'oficina'
+    ? 'Estadísticas — Reportes Tecnológicos'
+    : moduloFiltro === 'semaforo'
+      ? 'Estadísticas — Reportes Semafóricos'
+      : moduloFiltro === 'infraestructura'
+        ? 'Estadísticas — Infraestructura'
+        : 'Estadísticas Generales'
 
-      const margin = 8 // 8mm de margen
-      const maxWidth = pageWidth - (margin * 2)
-      const maxHeight = pageHeight - (margin * 2)
+  const subtituloPagina = moduloFiltro === 'oficina'
+    ? 'Métricas exclusivas de soporte tecnológico en oficinas, cómputo y redes.'
+    : moduloFiltro === 'semaforo'
+      ? 'Métricas exclusivas de incidencias en cruceros y red semafórica.'
+      : moduloFiltro === 'infraestructura'
+        ? 'Métricas exclusivas de mantenimiento en estaciones y sedes SITMAH.'
+        : 'Resumen consolidado de reportes atendidos, tiempos de respuesta e inventario de SITRAC-H.'
 
-      let finalWidth = maxWidth
-      let finalHeight = (canvas.height * maxWidth) / canvas.width
+  const subtituloFlujo = moduloFiltro === 'oficina'
+    ? 'Distribución por categoría, prioridad y estatus actual'
+    : moduloFiltro === 'semaforo'
+      ? 'Distribución por tipo de falla, prioridad y estatus actual'
+      : moduloFiltro === 'infraestructura'
+        ? 'Distribución por sede, prioridad y estatus actual'
+        : 'Distribución por módulo, prioridad y estatus actual'
 
-      // Si excede la altura de una hoja carta, escalar proporcionalmente para garantizar 1 sola página
-      if (finalHeight > maxHeight) {
-        const factor = maxHeight / finalHeight
-        finalWidth = finalWidth * factor
-        finalHeight = maxHeight
-      }
+  const todasVerticales = [
+    { id: 'oficina', nombre: 'Reportes Tecnológicos', subtitulo: 'Oficinas, cómputo y redes', datos: oficina, color: COLORS.guinda, icon: Monitor },
+    { id: 'semaforo', nombre: 'Red Semafórica', subtitulo: 'Cruceros y corredor Tuzobús', datos: semaforo, color: COLORS.dorado, icon: TrafficCone },
+    { id: 'infraestructura', nombre: 'Infraestructura', subtitulo: 'Estaciones y sedes SITMAH', datos: infraestructura, color: '#4B5563', icon: Building2 }
+  ]
 
-      // Centrar horizontalmente
-      const x = (pageWidth - finalWidth) / 2
-      const y = margin
-
-      doc.addImage(imgData, 'PNG', x, y, finalWidth, finalHeight, undefined, 'FAST')
-      
-      const periodoSlug = getPeriodoTexto().replace(/\s+/g, '_')
-      const fechaHoy = new Date().toISOString().slice(0, 10)
-      doc.save(`Reporte_Estadisticas_SITRAC-H_${periodoSlug}_${fechaHoy}.pdf`)
-
-      Swal.close()
-    } catch (err) {
-      console.error('Error al generar PDF:', err)
-      Swal.fire('Error', 'No se pudo generar el reporte PDF. Intente de nuevo.', 'error')
-    } finally {
-      setGenerandoPdf(false)
-    }
-  }
-
-  const datosGraficoOficina = {
-    labels: ['Pendientes', 'En Proceso', 'Resueltos'],
-    datasets: [{
-      data: [datosOficina.pendientes, datosOficina.enProceso, datosOficina.resueltos],
-      backgroundColor: ['#dc2626', '#b45309', '#166534'],
-      borderWidth: 0
-    }]
-  }
-
-  const datosGraficoSemaforo = {
-    labels: ['Pendientes', 'En Proceso', 'Resueltos'],
-    datasets: [{
-      data: [datosSemaforo.pendientes, datosSemaforo.enProceso, datosSemaforo.resueltos],
-      backgroundColor: ['#dc2626', '#b45309', '#166534'],
-      borderWidth: 0
-    }]
-  }
-
-  const pluginDatalabels = {
-    id: 'custom_datalabels',
-    afterDraw: (chart) => {
-      const { ctx } = chart
-      ctx.save()
-      chart.data.datasets.forEach((dataset, i) => {
-        const meta = chart.getDatasetMeta(i)
-        meta.data.forEach((element, index) => {
-          const value = dataset.data[index]
-          if (value === 0 || value == null) return
-
-          const { x, y } = element.tooltipPosition()
-
-          ctx.font = 'bold 14px sans-serif'
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)'
-          ctx.lineWidth = 3
-          ctx.strokeText(String(value), x, y)
-          ctx.fillStyle = '#ffffff'
-          ctx.fillText(String(value), x, y)
-        })
-      })
-      ctx.restore()
-    }
-  }
+  const verticalesVisibles = moduloFiltro === 'todos'
+    ? todasVerticales
+    : todasVerticales.filter(v => v.id === moduloFiltro)
 
   return (
-    <div className="contenedor-estadisticas main-content-padding" style={{ backgroundColor: '#f8fafc', minHeight: '100vh' }}>
-      <div className="responsive-flex no-print" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-        <div>
-          <h1 style={{ fontSize: '2rem', margin: 0, color: '#000000', fontWeight: 'bold' }}>
-            Estadísticas Generales
-          </h1>
-          <p style={{ color: '#6F7271', marginTop: '0.2rem', marginBottom: 0 }}>Métricas agregadas de reportes recibidos.</p>
-        </div>
-        <button
-          onClick={handleDescargarPDF}
-          disabled={generandoPdf}
-          className="btn-print-pdf"
+    <div style={{ backgroundColor: COLORS.bg, minHeight: '100vh', padding: '1.5rem clamp(1rem, 3vw, 2rem) 3rem' }}>
+      <style>{`
+        @keyframes sitrach-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        .stats-sankey-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+          gap: 1.15rem;
+        }
+        @media (max-width: 980px) {
+          .stats-sankey-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+
+      <div style={{ maxWidth: '1380px', margin: '0 auto' }}>
+
+        {/* ENCABEZADO */}
+        <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.65rem 1.2rem',
-            backgroundColor: '#691B31',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            fontWeight: '600',
-            fontSize: '0.9rem',
-            cursor: generandoPdf ? 'wait' : 'pointer',
-            boxShadow: '0 2px 5px rgba(0,0,0,0.1)',
-            transition: 'background 0.2s',
-            opacity: generandoPdf ? 0.7 : 1
-          }}
-          onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#BC955B' }}
-          onMouseOut={(e) => { e.currentTarget.style.backgroundColor = '#691B31' }}
-        >
-          <FaFilePdf size={16} />
-          {generandoPdf ? 'Generando PDF...' : 'Descargar Reporte PDF'}
-        </button>
-      </div>
-
-      {/* FILTROS DE TIEMPO */}
-      <div className="no-print responsive-flex" style={{ gap: '0.8rem', marginBottom: '2rem' }}>
-        {['dia', 'semana', 'mes', 'año', 'todo'].map(f => (
-          <button
-            key={f}
-            onClick={() => setFiltroTiempo(f)}
-            style={{
-              padding: '0.5rem 1.2rem',
-              borderRadius: '6px',
-              border: 'none',
-              fontWeight: '600',
-              cursor: 'pointer',
-              backgroundColor: filtroTiempo === f ? '#691B31' : '#e2e8f0',
-              color: filtroTiempo === f ? 'white' : '#475569',
-              textTransform: 'capitalize',
-              transition: 'all 0.2s'
-            }}
-          >
-            {f === 'dia' ? 'Hoy' : f === 'todo' ? 'Todo el tiempo' : `Este ${f}`}
-          </button>
-        ))}
-      </div>
-
-      {/* Contenedor que se exporta al PDF (y se imprime) */}
-      <div
-        ref={reporteRef}
-        style={{
-          backgroundColor: '#ffffff',
-          padding: generandoPdf ? '1.5rem 1.5rem 1rem 1.5rem' : '0',
-          borderRadius: generandoPdf ? '12px' : '0'
-        }}
-      >
-        {/* Encabezado oficial SITRAC-H (visible solo al generar PDF o al imprimir) */}
-        <div
-          className="print-only-block"
-          style={{
-            display: generandoPdf ? 'block' : 'none',
-            marginBottom: '1.25rem',
-            borderBottom: '3px solid #691B31',
-            paddingBottom: '0.75rem'
+            gap: '1rem',
+            marginBottom: '1rem'
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h1 style={{ fontSize: '1.75rem', color: '#691B31', fontWeight: 'bold', margin: 0 }}>
-                SITRAC-H - Reporte de Estadísticas
-              </h1>
-              <p style={{ color: '#6F7271', margin: '0.25rem 0', fontSize: '0.85rem' }}>
-                Generado el {new Date().toLocaleDateString('es-MX')} a las {new Date().toLocaleTimeString('es-MX')}
-              </p>
-              <p style={{ color: '#BC955B', fontWeight: 'bold', margin: 0, fontSize: '0.9rem' }}>
-                Periodo: {getPeriodoTexto()}
-              </p>
-            </div>
-            <img
-              src="/images/logo_sitmah_nuevo.png"
-              alt="SITRAC-H"
-              style={{ height: '54px', objectFit: 'contain' }}
-            />
+          <div>
+            <h1 style={{ fontSize: '1.75rem', margin: 0, color: COLORS.guinda, fontWeight: 700 }}>
+              {tituloPagina}
+            </h1>
+            <p style={{ color: COLORS.textMuted, margin: '0.25rem 0 0 0', fontSize: '0.9rem' }}>
+              {subtituloPagina}
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+            {filtrosPeriodo.map(f => {
+              const activo = filtroTiempo === f.id
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => setFiltroTiempo(f.id)}
+                  style={{
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: '8px',
+                    border: activo ? `1px solid ${COLORS.guinda}` : `1px solid ${COLORS.border}`,
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                    backgroundColor: activo ? COLORS.guinda : '#FFFFFF',
+                    color: activo ? '#FFFFFF' : COLORS.textSec
+                  }}
+                >
+                  {f.label}
+                </button>
+              )
+            })}
+
+            <button
+              onClick={handleDescargarPDF}
+              disabled={cargando || generandoPdf || !stats}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.48rem 0.95rem',
+                borderRadius: '8px',
+                border: 'none',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                cursor: cargando || generandoPdf ? 'wait' : 'pointer',
+                backgroundColor: COLORS.dorado,
+                color: '#FFFFFF',
+                opacity: cargando || generandoPdf ? 0.65 : 1,
+                marginLeft: '0.25rem'
+              }}
+              title="Descargar reporte estadístico oficial en PDF con los filtros actuales"
+            >
+              <FileDown size={15} />
+              {generandoPdf ? 'Generando...' : 'Descargar PDF'}
+            </button>
           </div>
         </div>
 
+        {/* BARRA DE MÓDULOS + SELECTOR DE CALENDARIO CONTEXTUAL */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            marginBottom: '1.4rem'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '0.45rem',
+              padding: '0.35rem',
+              backgroundColor: '#FFFFFF',
+              borderRadius: '12px',
+              border: `1px solid ${COLORS.border}`
+            }}
+          >
+            {opcionesModulo.map(op => {
+              const activo = moduloFiltro === op.id
+              return (
+                <button
+                  key={op.id}
+                  onClick={() => cambiarModulo(op.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.48rem 0.95rem',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    backgroundColor: activo ? COLORS.guinda : 'transparent',
+                    color: activo ? '#FFFFFF' : COLORS.textSec,
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <span>{op.label}</span>
+                  <span
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      padding: '0.1rem 0.45rem',
+                      borderRadius: '999px',
+                      backgroundColor: activo ? 'rgba(255,255,255,0.2)' : '#F3F4F6',
+                      color: activo ? '#FFFFFF' : COLORS.textSec
+                    }}
+                  >
+                    {op.count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* CALENDARIO POR DÍA */}
+          {filtroTiempo === 'dia' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#FFFFFF',
+                padding: '0.4rem 0.75rem',
+                borderRadius: '10px',
+                border: `1px solid ${COLORS.border}`,
+                fontSize: '0.82rem'
+              }}
+            >
+              <Calendar size={15} color={COLORS.guinda} />
+              <span style={{ fontWeight: 600, color: COLORS.textSec }}>Día:</span>
+              <input
+                type="date"
+                value={diaFiltro}
+                onChange={e => setDiaFiltro(e.target.value)}
+                style={{
+                  border: `1px solid ${COLORS.border}`,
+                  borderRadius: '6px',
+                  padding: '0.32rem 0.55rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: COLORS.text,
+                  cursor: 'pointer'
+                }}
+              />
+            </div>
+          )}
+
+          {/* CALENDARIO POR SEMANA ISO */}
+          {filtroTiempo === 'semana' && (
+            <div
+              style={{
+                position: 'relative',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#FFFFFF',
+                padding: '0.42rem 0.8rem',
+                borderRadius: '10px',
+                border: `1px solid ${COLORS.border}`,
+                cursor: 'pointer'
+              }}
+              onClick={() => {
+                if (weekInputRef.current) {
+                  try {
+                    weekInputRef.current.showPicker()
+                  } catch {
+                    weekInputRef.current.focus()
+                  }
+                }
+              }}
+            >
+              <Calendar size={15} color={COLORS.guinda} />
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: COLORS.text, whiteSpace: 'nowrap' }}>
+                {textoSemanaFormateada}
+              </span>
+              <input
+                ref={weekInputRef}
+                type="week"
+                value={semanaFiltro}
+                onChange={e => { if (e.target.value) setSemanaFiltro(e.target.value) }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  opacity: 0,
+                  width: '100%',
+                  height: '100%',
+                  cursor: 'pointer'
+                }}
+              />
+            </div>
+          )}
+
+          {/* SELECTOR DE MESES Y AÑO */}
+          {filtroTiempo === 'mes' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#FFFFFF',
+                padding: '0.4rem 0.75rem',
+                borderRadius: '10px',
+                border: `1px solid ${COLORS.border}`,
+                fontSize: '0.82rem'
+              }}
+            >
+              <Calendar size={15} color={COLORS.guinda} />
+              <select
+                value={mesFiltro}
+                onChange={e => setMesFiltro(e.target.value)}
+                style={{
+                  border: `1px solid ${COLORS.border}`,
+                  borderRadius: '6px',
+                  padding: '0.32rem 0.6rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: COLORS.text,
+                  backgroundColor: '#FFFFFF',
+                  cursor: 'pointer'
+                }}
+              >
+                {MESES_OPCIONES.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+              <select
+                value={anioFiltro}
+                onChange={e => setAnioFiltro(e.target.value)}
+                style={{
+                  border: `1px solid ${COLORS.border}`,
+                  borderRadius: '6px',
+                  padding: '0.32rem 0.6rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: COLORS.text,
+                  backgroundColor: '#FFFFFF',
+                  cursor: 'pointer'
+                }}
+              >
+                {aniosDisponibles.map(a => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* SELECTOR DE AÑO */}
+          {filtroTiempo === 'año' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#FFFFFF',
+                padding: '0.4rem 0.75rem',
+                borderRadius: '10px',
+                border: `1px solid ${COLORS.border}`,
+                fontSize: '0.82rem'
+              }}
+            >
+              <Calendar size={15} color={COLORS.guinda} />
+              <span style={{ fontWeight: 600, color: COLORS.textSec }}>Año:</span>
+              <select
+                value={anioFiltro}
+                onChange={e => setAnioFiltro(e.target.value)}
+                style={{
+                  border: `1px solid ${COLORS.border}`,
+                  borderRadius: '6px',
+                  padding: '0.32rem 0.6rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: COLORS.text,
+                  backgroundColor: '#FFFFFF',
+                  cursor: 'pointer'
+                }}
+              >
+                {aniosDisponibles.map(a => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
         {cargando ? (
-          <p style={{ textAlign: 'center', padding: '3rem', color: '#6F7271' }}>Cargando panel de métricas...</p>
+          <div style={{ ...CARD, textAlign: 'center', padding: '3.5rem 1.5rem', color: COLORS.textMuted, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.65rem' }}>
+            <Loader2 size={28} color={COLORS.guinda} style={{ animation: 'sitrach-spin 1s linear infinite' }} />
+            <span>Cargando estadísticas...</span>
+          </div>
         ) : (
-          <>
-            <div
-              className="resumen responsive-grid-5"
-              style={{
-                marginBottom: generandoPdf ? '1.25rem' : '3rem',
-                display: generandoPdf ? 'grid' : undefined,
-                gridTemplateColumns: generandoPdf ? 'repeat(5, 1fr)' : undefined,
-                gap: generandoPdf ? '0.6rem' : undefined
-              }}
-            >
-              <div className="card-padding" style={{ background: 'white', borderRadius: '12px', boxShadow: generandoPdf ? 'none' : '0 2px 10px rgba(0,0,0,0.06)', border: generandoPdf ? '1px solid #e2e8f0' : 'none', borderLeft: '4px solid #000000', padding: generandoPdf ? '0.75rem' : undefined }}>
-                <p style={{ fontSize: '0.8rem', color: '#6F7271', margin: 0, fontWeight: '500' }}>Total Reportes</p>
-                <h3 style={{ fontSize: generandoPdf ? '1.5rem' : '1.8rem', fontWeight: '700', margin: '0.35rem 0 0 0', color: '#000000' }}>{datos.total}</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+
+            {/* FILA 1: 4 INDICADORES PRINCIPALES */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(245px, 1fr))', gap: '1rem' }}>
+
+              {/* Tasa de resolución */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                    Tasa de resolución
+                  </span>
+                  {comparativa.tieneComparativa && (
+                    <DeltaBadge
+                      valor={comparativa.deltaTasa}
+                      sufijo=" pts"
+                      etiqueta={comparativa.etiquetaAnterior}
+                    />
+                  )}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
+                      <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.1 }}>
+                        {totales.total}
+                      </span>
+                      <span style={{ fontSize: '0.78rem', color: COLORS.textMuted, fontWeight: 600 }}>
+                        {totales.total === 1 ? 'reporte total' : 'reportes totales'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: COLORS.textSec, marginTop: '0.3rem' }}>
+                      {totales.resueltos} resueltos · {totales.en_proceso} proceso · {totales.abiertos} pendientes
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '1.45rem', fontWeight: 700, color: COLORS.verdeOscuro, lineHeight: 1 }}>
+                      {kpis.tasaResolucion}%
+                    </div>
+                    <div style={{ marginTop: '0.25rem' }}>
+                      <MiniTendencia datos={stats?.por_mes || []} />
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="card-padding" style={{ background: 'white', borderRadius: '12px', boxShadow: generandoPdf ? 'none' : '0 2px 10px rgba(0,0,0,0.06)', border: generandoPdf ? '1px solid #e2e8f0' : 'none', borderLeft: '4px solid #dc2626', padding: generandoPdf ? '0.75rem' : undefined }}>
-                <p style={{ fontSize: '0.8rem', color: '#6F7271', margin: 0, fontWeight: '500' }}>Pendientes</p>
-                <h3 style={{ fontSize: generandoPdf ? '1.5rem' : '1.8rem', fontWeight: '700', margin: '0.35rem 0 0 0', color: '#dc2626' }}>{datos.pendientes}</h3>
+
+              {/* Tiempo promedio de resolución */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                    Tiempo promedio de resolución
+                  </span>
+                  <Clock size={16} color={COLORS.guinda} />
+                </div>
+                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                  {kpis.mttrHoras} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>hrs</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
+                  <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= 48 ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
+                    {kpis.mttrHoras <= 48 ? 'Dentro de meta (≤ 48 hrs)' : 'Por encima de 48 hrs'}
+                  </span>
+                  {comparativa.tieneComparativa && (
+                    <DeltaBadge
+                      valor={comparativa.deltaMttr}
+                      sufijo="h"
+                      etiqueta={comparativa.etiquetaAnterior}
+                      invertirColor
+                    />
+                  )}
+                </div>
               </div>
-              <div className="card-padding" style={{ background: 'white', borderRadius: '12px', boxShadow: generandoPdf ? 'none' : '0 2px 10px rgba(0,0,0,0.06)', border: generandoPdf ? '1px solid #e2e8f0' : 'none', borderLeft: '4px solid #b45309', padding: generandoPdf ? '0.75rem' : undefined }}>
-                <p style={{ fontSize: '0.8rem', color: '#6F7271', margin: 0, fontWeight: '500' }}>En Proceso</p>
-                <h3 style={{ fontSize: generandoPdf ? '1.5rem' : '1.8rem', fontWeight: '700', margin: '0.35rem 0 0 0', color: '#b45309' }}>{datos.enProceso}</h3>
+
+              {/* Primera respuesta */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                    Primera respuesta
+                  </span>
+                  <Timer size={16} color={COLORS.doradoOscuro} />
+                </div>
+                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                  {primeraRespFmt.valor} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{primeraRespFmt.unidad}</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
+                  <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
+                    Desde registro hasta atención inicial
+                  </span>
+                  {comparativa.tieneComparativa && (
+                    <DeltaBadge
+                      valor={comparativa.deltaTotal}
+                      sufijo=" rep."
+                      etiqueta={comparativa.etiquetaAnterior}
+                    />
+                  )}
+                </div>
               </div>
-              <div className="card-padding" style={{ background: 'white', borderRadius: '12px', boxShadow: generandoPdf ? 'none' : '0 2px 10px rgba(0,0,0,0.06)', border: generandoPdf ? '1px solid #e2e8f0' : 'none', borderLeft: '4px solid #166534', padding: generandoPdf ? '0.75rem' : undefined }}>
-                <p style={{ fontSize: '0.8rem', color: '#6F7271', margin: 0, fontWeight: '500' }}>Resueltos</p>
-                <h3 style={{ fontSize: generandoPdf ? '1.5rem' : '1.8rem', fontWeight: '700', margin: '0.35rem 0 0 0', color: '#166534' }}>{datos.resueltos}</h3>
-              </div>
-              <div className="card-padding" style={{ background: 'white', borderRadius: '12px', boxShadow: generandoPdf ? 'none' : '0 2px 10px rgba(0,0,0,0.06)', border: generandoPdf ? '1px solid #e2e8f0' : 'none', borderLeft: '4px solid #BC955B', padding: generandoPdf ? '0.75rem' : undefined }}>
-                <p style={{ fontSize: '0.8rem', color: '#6F7271', margin: 0, fontWeight: '500' }}>Resolución Promedio</p>
-                <h3 style={{ fontSize: generandoPdf ? '1.3rem' : '1.5rem', fontWeight: '700', margin: '0.35rem 0 0 0', color: '#BC955B' }}>{datos.tiempoPromedio} hrs</h3>
+
+              {/* Firmas de conformidad */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                    Firmas de conformidad
+                  </span>
+                  <FileCheck2 size={16} color={COLORS.doradoOscuro} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                    {kpis.porcentajeFirma}%
+                  </span>
+                  <span style={{ fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    ({kpis.resueltosConFirma} de {totales.resueltos} resueltos)
+                  </span>
+                </div>
+                <div style={{ width: '100%', height: '6px', backgroundColor: '#E5E7EB', borderRadius: '999px', overflow: 'hidden', marginTop: '0.5rem' }}>
+                  <div style={{ width: `${kpis.porcentajeFirma}%`, height: '100%', backgroundColor: COLORS.dorado }} />
+                </div>
+                {comparativa.tieneComparativa && (
+                  <div style={{ marginTop: '0.35rem' }}>
+                    <DeltaBadge
+                      valor={comparativa.deltaFirma}
+                      sufijo=" pts"
+                      etiqueta={comparativa.etiquetaAnterior}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
-            <div
-              className="graficas-flex-container"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: generandoPdf ? '1fr 1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
-                gap: generandoPdf ? '1rem' : '2rem',
-                marginBottom: generandoPdf ? '1.25rem' : '0'
-              }}
-            >
-              {/* GRÁFICO OFICINAS */}
-              <div
-                className="grafico-card"
-                style={{
-                  background: 'white',
-                  padding: generandoPdf ? '1rem' : '2rem',
-                  borderRadius: '12px',
-                  boxShadow: generandoPdf ? 'none' : '0 2px 12px rgba(0,0,0,0.08)',
-                  border: generandoPdf ? '1px solid #e2e8f0' : 'none',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center'
-                }}
-              >
-                <h3 style={{ marginBottom: '0.35rem', color: '#000000', fontWeight: '600', fontSize: generandoPdf ? '1.05rem' : '1.2rem', textAlign: 'center' }}>
-                  Reportes Tecnológicos
-                </h3>
-                <div style={{ fontSize: generandoPdf ? '1.3rem' : '1.6rem', fontWeight: '700', color: '#691B31', marginBottom: generandoPdf ? '0.75rem' : '1.5rem', textAlign: 'center' }}>
-                  Total: {datosOficina.total}
+            {/* FILA 2: FLUJO DE REPORTES + TOP 5 INCIDENCIAS */}
+            <div className="stats-sankey-grid">
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                      Flujo de reportes
+                    </h2>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      {subtituloFlujo}
+                    </p>
+                  </div>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textSec }}>
+                    {totales.total} reportes
+                  </span>
                 </div>
-                {datosOficina.total === 0 ? (
-                  <p style={{ color: '#6F7271', padding: generandoPdf ? '1rem 0' : '2rem 0', textAlign: 'center', fontSize: '0.9rem' }}>No hay reportes en este periodo.</p>
+                <DiagramaFlujo flujo={stats?.flujoSankey} total={totales.total} />
+              </div>
+
+              <div style={CARD}>
+                <div style={{ marginBottom: '0.9rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                    Incidencias más frecuentes
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Top 5 categorías y tipos de falla registrados
+                  </p>
+                </div>
+
+                {(stats?.topIncidencias || []).length === 0 ? (
+                  <div style={{ height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.textMuted, fontSize: '0.88rem' }}>
+                    Sin datos en este periodo.
+                  </div>
                 ) : (
-                  <div style={{ width: '100%', maxWidth: generandoPdf ? '200px' : '280px' }}>
-                    <Doughnut data={datosGraficoOficina} options={{ responsive: true, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10 } }, tooltip: { enabled: true } } }} plugins={[pluginDatalabels]} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {(stats?.topIncidencias || []).map((item, idx) => {
+                      const barColor = item.origen === 'Tecnológicos'
+                        ? COLORS.guinda
+                        : item.origen === 'Semáforos'
+                          ? COLORS.dorado
+                          : '#4B5563'
+                      const maxCant = stats.topIncidencias[0]?.cantidad || 1
+                      const widthPct = Math.max(10, Math.round((item.cantidad / maxCant) * 100))
+
+                      return (
+                        <div key={idx}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.28rem', gap: '0.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: COLORS.textMuted, width: '16px' }}>
+                                {idx + 1}.
+                              </span>
+                              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: COLORS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.nombre}
+                              </span>
+                              {moduloFiltro === 'todos' && (
+                                <span style={{ fontSize: '0.7rem', color: COLORS.textMuted }}>
+                                  ({item.origen})
+                                </span>
+                              )}
+                            </div>
+                            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: COLORS.text, flexShrink: 0 }}>
+                              {item.cantidad} <span style={{ color: COLORS.textMuted, fontWeight: 500 }}>({item.porcentaje}%)</span>
+                            </span>
+                          </div>
+                          <div style={{ width: '100%', height: '8px', backgroundColor: '#F3F4F6', borderRadius: '4px', overflow: 'hidden' }}>
+                            <div style={{ width: `${widthPct}%`, height: '100%', backgroundColor: barColor, borderRadius: '4px' }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* FILA 3: CUMPLIMIENTO TIEMPO DE RESPUESTA + HISTORIAL MENSUAL Y CONSUMO DE PIEZAS */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.15rem' }}>
+              <div style={CARD}>
+                <div style={{ marginBottom: '0.6rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                    Cumplimiento de tiempo de respuesta (48 hrs)
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Porcentaje de incidencias resueltas dentro del plazo establecido
+                  </p>
+                </div>
+                <MedidorSLA
+                  porcentaje={kpis.cumplimientoSla}
+                  dentro={kpis.slaDentro}
+                  fuera={kpis.slaFuera}
+                />
+              </div>
+
+              <div style={CARD}>
+                <div style={{ marginBottom: '0.75rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                    Historial mensual y consumo de piezas
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Reportes recibidos vs. resueltos por mes y material utilizado
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div style={{ flex: 1, backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+                    <div style={{ fontSize: '1.4rem', fontWeight: 700, color: COLORS.guinda, lineHeight: 1.1 }}>
+                      {kpis.refaccionesUtilizadas}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec, marginTop: '0.15rem' }}>
+                      Piezas / refacciones aplicadas
+                    </div>
+                  </div>
+                  <div style={{ flex: 1, backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+                    <div style={{ fontSize: '1.4rem', fontWeight: 700, color: COLORS.doradoOscuro, lineHeight: 1.1 }}>
+                      {kpis.reemplazosEquipo}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec, marginTop: '0.15rem' }}>
+                      Equipos reemplazados
+                    </div>
+                  </div>
+                </div>
+
+                <GraficaMensual meses={stats?.por_mes || []} />
+
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', marginTop: '0.45rem', fontSize: '0.74rem', color: COLORS.textSec }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: '#CBD5E1' }} /> Recibidos
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: COLORS.guinda }} /> Resueltos
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* FILA 4: REPORTES POR MÓDULO + UBICACIONES */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.15rem' }}>
+              <div style={CARD}>
+                <h2 style={{ margin: '0 0 0.2rem 0', fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                  {moduloFiltro === 'todos' ? 'Reportes por módulo' : 'Resumen de estatus del módulo'}
+                </h2>
+                <p style={{ margin: '0 0 1rem 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                  {moduloFiltro === 'todos'
+                    ? 'Desglose de estatus por área de atención'
+                    : 'Distribución de reportes resueltos, en proceso y pendientes'}
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                  {verticalesVisibles.map(v => {
+                    const Icon = v.icon
+                    const t = v.datos.total || 0
+                    const pctRes = t > 0 ? Math.round((v.datos.resuelto / t) * 100) : 0
+                    const pctPro = t > 0 ? Math.round((v.datos.en_proceso / t) * 100) : 0
+                    const pctAbi = t > 0 ? Math.max(0, 100 - pctRes - pctPro) : 0
+
+                    return (
+                      <div key={v.nombre} style={{ padding: '0.85rem 1rem', borderRadius: '8px', backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}` }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                            <Icon size={16} color={v.color} />
+                            <div>
+                              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: COLORS.text }}>{v.nombre}</div>
+                              <div style={{ fontSize: '0.72rem', color: COLORS.textMuted }}>{v.subtitulo}</div>
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '1.2rem', fontWeight: 700, color: v.color }}>{t}</span>
+                        </div>
+
+                        <div style={{ display: 'flex', height: '8px', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#E5E7EB', marginBottom: '0.55rem' }}>
+                          {pctRes > 0 && <div style={{ width: `${pctRes}%`, backgroundColor: COLORS.verde }} />}
+                          {pctPro > 0 && <div style={{ width: `${pctPro}%`, backgroundColor: COLORS.ambar }} />}
+                          {pctAbi > 0 && <div style={{ width: `${pctAbi}%`, backgroundColor: COLORS.rojo }} />}
+                        </div>
+
+                        {moduloFiltro === 'todos' ? (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', color: COLORS.textSec }}>
+                            <span>Resueltos: <strong>{v.datos.resuelto}</strong></span>
+                            <span>Proceso: <strong>{v.datos.en_proceso}</strong></span>
+                            <span>Pendientes: <strong>{v.datos.abierto}</strong></span>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem', marginTop: '0.85rem' }}>
+                            <div style={{ backgroundColor: COLORS.verdeSuave, border: '1px solid #BBF7D0', borderRadius: '8px', padding: '0.65rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.verdeOscuro }}>Resueltos</div>
+                              <div style={{ fontSize: '1.35rem', fontWeight: 700, color: COLORS.verdeOscuro }}>{v.datos.resuelto}</div>
+                              <div style={{ fontSize: '0.72rem', color: COLORS.verdeOscuro }}>{pctRes}%</div>
+                            </div>
+                            <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '0.65rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#1E40AF' }}>En Proceso</div>
+                              <div style={{ fontSize: '1.35rem', fontWeight: 700, color: '#1E40AF' }}>{v.datos.en_proceso}</div>
+                              <div style={{ fontSize: '0.72rem', color: '#1E40AF' }}>{pctPro}%</div>
+                            </div>
+                            <div style={{ backgroundColor: COLORS.rojoSuave, border: '1px solid #FECACA', borderRadius: '8px', padding: '0.65rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.rojo }}>Pendientes</div>
+                              <div style={{ fontSize: '1.35rem', fontWeight: 700, color: COLORS.rojo }}>{v.datos.abierto}</div>
+                              <div style={{ fontSize: '0.72rem', color: COLORS.rojo }}>{pctAbi}%</div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.9rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                      {moduloFiltro === 'semaforo'
+                        ? 'Cruceros con más reportes'
+                        : moduloFiltro === 'infraestructura'
+                          ? 'Sedes y áreas con más reportes'
+                          : 'Ubicaciones con más reportes'}
+                    </h2>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      {moduloFiltro === 'semaforo'
+                        ? 'Intersecciones con mayor número de incidencias'
+                        : moduloFiltro === 'oficina'
+                          ? 'Áreas y sedes con mayor demanda de soporte'
+                          : moduloFiltro === 'infraestructura'
+                            ? 'Instalaciones con mayor número de reportes'
+                            : 'Áreas y cruceros con mayor número de solicitudes'}
+                    </p>
+                  </div>
+
+                  {moduloFiltro === 'todos' && (
+                    <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
+                      <button
+                        onClick={() => setTabUbicacion('areas')}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '6px',
+                          border: `1px solid ${tabUbicacion === 'areas' ? COLORS.guinda : COLORS.border}`,
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          backgroundColor: tabUbicacion === 'areas' ? COLORS.guinda : '#FFFFFF',
+                          color: tabUbicacion === 'areas' ? '#FFFFFF' : COLORS.textSec
+                        }}
+                      >
+                        Áreas
+                      </button>
+                      <button
+                        onClick={() => setTabUbicacion('cruceros')}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '6px',
+                          border: `1px solid ${tabUbicacion === 'cruceros' ? COLORS.dorado : COLORS.border}`,
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          backgroundColor: tabUbicacion === 'cruceros' ? COLORS.dorado : '#FFFFFF',
+                          color: tabUbicacion === 'cruceros' ? '#FFFFFF' : COLORS.textSec
+                        }}
+                      >
+                        Cruceros
+                      </button>
+                    </div>
+                  )}
+
+                  {(moduloFiltro === 'oficina' || moduloFiltro === 'infraestructura') && (
+                    <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
+                      <button
+                        onClick={() => setTabUbicacion('areas')}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '6px',
+                          border: `1px solid ${tabUbicacion === 'areas' ? COLORS.guinda : COLORS.border}`,
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          backgroundColor: tabUbicacion === 'areas' ? COLORS.guinda : '#FFFFFF',
+                          color: tabUbicacion === 'areas' ? '#FFFFFF' : COLORS.textSec
+                        }}
+                      >
+                        Áreas
+                      </button>
+                      <button
+                        onClick={() => setTabUbicacion('sedes')}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '6px',
+                          border: `1px solid ${tabUbicacion === 'sedes' ? COLORS.dorado : COLORS.border}`,
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          backgroundColor: tabUbicacion === 'sedes' ? COLORS.dorado : '#FFFFFF',
+                          color: tabUbicacion === 'sedes' ? '#FFFFFF' : COLORS.textSec
+                        }}
+                      >
+                        Sedes
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {(() => {
+                  const lista = moduloFiltro === 'semaforo' || tabUbicacion === 'cruceros'
+                    ? (stats?.topCruceros || [])
+                    : tabUbicacion === 'sedes'
+                      ? (stats?.topSedes || [])
+                      : (stats?.topAreas || [])
+                  const maxC = lista[0]?.cantidad || 1
+                  const barCol = (moduloFiltro === 'semaforo' || tabUbicacion === 'cruceros' || tabUbicacion === 'sedes')
+                    ? COLORS.dorado
+                    : COLORS.guinda
+
+                  if (lista.length === 0) {
+                    return (
+                      <div style={{ height: '190px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.textMuted, fontSize: '0.86rem' }}>
+                        Sin registros en este periodo.
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      {lista.map((u, idx) => (
+                        <div key={idx}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.28rem', gap: '0.5rem' }}>
+                            <span style={{ fontSize: '0.84rem', fontWeight: 600, color: COLORS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.nombre}
+                            </span>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: barCol, flexShrink: 0 }}>
+                              {u.cantidad} {u.cantidad === 1 ? 'reporte' : 'reportes'}
+                            </span>
+                          </div>
+                          <div style={{ width: '100%', height: '7px', backgroundColor: '#F3F4F6', borderRadius: '4px', overflow: 'hidden' }}>
+                            <div style={{ width: `${Math.max(12, Math.round((u.cantidad / maxC) * 100))}%`, height: '100%', backgroundColor: barCol, borderRadius: '4px' }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })()}
+              </div>
+            </div>
+
+            {/* FILA 5: INVENTARIOS Y RESGUARDOS (SOLO EN VISTA GENERAL) */}
+            {moduloFiltro === 'todos' && (
+              <div style={CARD}>
+                <div style={{ marginBottom: '0.9rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
+                    Inventarios y resguardos
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Totales actuales registrados en los módulos de control de SITRAC-H
+                  </p>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+                  <div style={{ backgroundColor: COLORS.bg, borderRadius: '8px', padding: '0.85rem 1rem', border: `1px solid ${COLORS.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textMuted }}>Equipos tecnológicos</span>
+                      <Monitor size={15} color={COLORS.guinda} />
+                    </div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: COLORS.text, marginTop: '0.3rem' }}>{inventario.equiposTecnologicos.total}</div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec }}>{inventario.equiposTecnologicos.activos} activos</div>
+                  </div>
+
+                  <div style={{ backgroundColor: COLORS.bg, borderRadius: '8px', padding: '0.85rem 1rem', border: `1px solid ${COLORS.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textMuted }}>Controladores viales</span>
+                      <TrafficCone size={15} color={COLORS.doradoOscuro} />
+                    </div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: COLORS.text, marginTop: '0.3rem' }}>{inventario.controladoresSemaforo.total}</div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec }}>Cruces registrados</div>
+                  </div>
+
+                  <div style={{ backgroundColor: COLORS.bg, borderRadius: '8px', padding: '0.85rem 1rem', border: `1px solid ${COLORS.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textMuted }}>Almacén / existencias</span>
+                      <Package size={15} color={COLORS.ambar} />
+                    </div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: COLORS.text, marginTop: '0.3rem' }}>
+                      {inventario.existencias.totalUnidades} <span style={{ fontSize: '0.8rem', fontWeight: 500, color: COLORS.textMuted }}>uds</span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: inventario.existencias.bajoStock > 0 ? COLORS.rojo : COLORS.textSec }}>
+                      {inventario.existencias.registros} claves · {inventario.existencias.bajoStock} stock bajo
+                    </div>
+                  </div>
+
+                  <div style={{ backgroundColor: COLORS.bg, borderRadius: '8px', padding: '0.85rem 1rem', border: `1px solid ${COLORS.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textMuted }}>Mobiliario</span>
+                      <Armchair size={15} color={COLORS.textSec} />
+                    </div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: COLORS.text, marginTop: '0.3rem' }}>{inventario.mobiliario.total}</div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec }}>Bienes muebles</div>
+                  </div>
+
+                  <div style={{ backgroundColor: COLORS.bg, borderRadius: '8px', padding: '0.85rem 1rem', border: `1px solid ${COLORS.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textMuted }}>Resguardos</span>
+                      <FileCheck2 size={15} color={COLORS.verdeOscuro} />
+                    </div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: COLORS.text, marginTop: '0.3rem' }}>{inventario.resguardos.total}</div>
+                    <div style={{ fontSize: '0.75rem', color: COLORS.textSec }}>
+                      {inventario.resguardos.activos} activos · {inventario.resguardos.firmados} digitalizados
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* FILA 6: ALERTAS DE REZAGO (> 48 HRS) + REINCIDENCIAS DETECTADAS */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.15rem' }}>
+
+              {/* Reportes rezagados */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.9rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <AlertTriangle size={16} color={rezagados.total > 0 ? COLORS.rojo : COLORS.verdeOscuro} />
+                      Reportes rezagados (+48 hrs)
+                    </h2>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      Reportes aún abiertos o en proceso que exceden el plazo de 48 horas
+                    </p>
+                  </div>
+                  <span style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    padding: '0.2rem 0.6rem',
+                    borderRadius: '999px',
+                    backgroundColor: rezagados.total > 0 ? COLORS.rojoSuave : COLORS.verdeSuave,
+                    color: rezagados.total > 0 ? COLORS.rojo : COLORS.verdeOscuro,
+                    flexShrink: 0
+                  }}>
+                    {rezagados.total} {rezagados.total === 1 ? 'alerta' : 'alertas'}
+                  </span>
+                </div>
+
+                {rezagados.lista.length === 0 ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '1.75rem 1rem', backgroundColor: COLORS.verdeSuave, borderRadius: '8px', color: COLORS.verdeOscuro, fontSize: '0.86rem', fontWeight: 600 }}>
+                    <CheckCircle2 size={17} /> Sin reportes rezagados mayores a 48 horas.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {rezagados.lista.map(r => (
+                      <div
+                        key={`rez-${r.tipo}-${r.id}`}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                          padding: '0.6rem 0.8rem',
+                          borderRadius: '8px',
+                          backgroundColor: COLORS.bg,
+                          border: `1px solid ${COLORS.border}`
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 700, color: COLORS.guinda, fontSize: '0.84rem' }}>{r.folio}</span>
+                            <span style={{ fontSize: '0.76rem', color: COLORS.text, fontWeight: 600 }}>{r.categoria}</span>
+                            <span style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              padding: '0.08rem 0.45rem',
+                              borderRadius: '6px',
+                              backgroundColor: r.estado === 'en_proceso' ? '#EFF6FF' : '#FFFBEB',
+                              color: r.estado === 'en_proceso' ? '#1E40AF' : '#92400E'
+                            }}>
+                              {r.estado === 'en_proceso' ? 'En Proceso' : 'Pendiente'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: COLORS.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '0.15rem' }}>
+                            {r.ubicacion}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          <span style={{
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            color: COLORS.rojo,
+                            backgroundColor: COLORS.rojoSuave,
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '6px',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {r.diasAbierto >= 1 ? `${r.diasAbierto} día${r.diasAbierto === 1 ? '' : 's'}` : `${r.horasAbierto} hrs`}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
 
-              {/* GRÁFICO SEMÁFOROS */}
-              <div
-                className="grafico-card"
-                style={{
-                  background: 'white',
-                  padding: generandoPdf ? '1rem' : '2rem',
-                  borderRadius: '12px',
-                  boxShadow: generandoPdf ? 'none' : '0 2px 12px rgba(0,0,0,0.08)',
-                  border: generandoPdf ? '1px solid #e2e8f0' : 'none',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center'
-                }}
-              >
-                <h3 style={{ marginBottom: '0.35rem', color: '#000000', fontWeight: '600', fontSize: generandoPdf ? '1.05rem' : '1.2rem', textAlign: 'center' }}>
-                  Reportes de Semáforos
-                </h3>
-                <div style={{ fontSize: generandoPdf ? '1.3rem' : '1.6rem', fontWeight: '700', color: '#BC955B', marginBottom: generandoPdf ? '0.75rem' : '1.5rem', textAlign: 'center' }}>
-                  Total: {datosSemaforo.total}
+              {/* Cruceros con fallas frecuentes */}
+              <div style={CARD}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.9rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <Repeat size={16} color={COLORS.doradoOscuro} />
+                      Cruceros con fallas frecuentes
+                    </h2>
+                    <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      Cruceros o equipos con 2 o más reportes registrados en el periodo
+                    </p>
+                  </div>
+                  <span style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    padding: '0.2rem 0.6rem',
+                    borderRadius: '999px',
+                    backgroundColor: reincidencias.length > 0 ? COLORS.doradoSuave : COLORS.verdeSuave,
+                    color: reincidencias.length > 0 ? COLORS.doradoOscuro : COLORS.verdeOscuro,
+                    flexShrink: 0
+                  }}>
+                    {reincidencias.length} {reincidencias.length === 1 ? 'caso' : 'casos'}
+                  </span>
                 </div>
-                {datosSemaforo.total === 0 ? (
-                  <p style={{ color: '#6F7271', padding: generandoPdf ? '1rem 0' : '2rem 0', textAlign: 'center', fontSize: '0.9rem' }}>No hay reportes en este periodo.</p>
+
+                {reincidencias.length === 0 ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '1.75rem 1rem', backgroundColor: COLORS.verdeSuave, borderRadius: '8px', color: COLORS.verdeOscuro, fontSize: '0.86rem', fontWeight: 600 }}>
+                    <CheckCircle2 size={17} /> Sin cruceros o equipos con fallas frecuentes en este periodo.
+                  </div>
                 ) : (
-                  <div style={{ width: '100%', maxWidth: generandoPdf ? '200px' : '280px' }}>
-                    <Doughnut data={datosGraficoSemaforo} options={{ responsive: true, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10 } }, tooltip: { enabled: true } } }} plugins={[pluginDatalabels]} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {reincidencias.map((item, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                          padding: '0.6rem 0.8rem',
+                          borderRadius: '8px',
+                          backgroundColor: COLORS.bg,
+                          border: `1px solid ${COLORS.border}`
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, color: COLORS.text, fontSize: '0.84rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.nombre}
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: COLORS.textMuted, marginTop: '0.15rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.tipo}{item.detalle ? ` · ${item.detalle}` : ''}
+                          </div>
+                        </div>
+                        <span style={{
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          color: COLORS.guinda,
+                          backgroundColor: COLORS.guindaSuave,
+                          padding: '0.2rem 0.6rem',
+                          borderRadius: '6px',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
+                        }}>
+                          {item.cantidad} reportes
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             </div>
 
-            {/* DETALLES DE REPORTES */}
-            <div
-              style={{ marginTop: generandoPdf ? '1.25rem' : '4rem' }}
-              className="print-break-inside-avoid"
-            >
-              <h2 style={{ fontSize: generandoPdf ? '1.2rem' : '1.6rem', color: '#000000', marginBottom: generandoPdf ? '0.75rem' : '1rem' }}>
-                Detalle de Reportes (Atendidos)
-              </h2>
-              
-              {!generandoPdf && (
-                <div className="no-print responsive-flex" style={{ gap: '0.8rem', marginBottom: '1.5rem' }}>
-                  {[
-                    { id: 'total', label: 'Todos' },
-                    { id: 'Oficina', label: 'Reportes Tecnológicos' },
-                    { id: 'Semáforo', label: 'Reportes de Semáforos' }
-                  ].map(btn => (
-                    <button
-                      key={btn.id}
-                      onClick={() => setFiltroLista(btn.id)}
+            {/* FILA 7: LISTADO DE REPORTES (MISMO DISEÑO QUE PANELES DE REPORTES) */}
+            <div style={{ backgroundColor: 'white', borderRadius: '16px', border: '1px solid #E5E7EB', boxShadow: '0 4px 15px -3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.85rem', padding: '1.15rem 1.25rem', borderBottom: '1px solid #E5E7EB' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: COLORS.guinda }}>
+                    Detalle de reportes
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Mostrando {reportesFiltrados.length} de {totales.total} reportes
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.55rem' }}>
+                  <div style={{ position: 'relative' }}>
+                    <Search size={14} color={COLORS.textMuted} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+                    <input
+                      type="text"
+                      value={busqueda}
+                      onChange={e => setBusqueda(e.target.value)}
+                      placeholder="Buscar folio, área, crucero..."
                       style={{
-                        padding: '0.5rem 1rem',
-                        borderRadius: '6px',
-                        border: 'none',
-                        fontWeight: '600',
-                        cursor: 'pointer',
-                        backgroundColor: filtroLista === btn.id ? '#BC955B' : '#e2e8f0',
-                        color: filtroLista === btn.id ? 'white' : '#475569',
-                        transition: 'all 0.2s'
+                        padding: '0.45rem 0.75rem 0.45rem 1.95rem',
+                        borderRadius: '10px',
+                        border: '1px solid #D1D5DB',
+                        fontSize: '0.84rem',
+                        outline: 'none',
+                        width: '215px',
+                        backgroundColor: '#FFFFFF'
                       }}
-                    >
-                      {btn.label}
-                    </button>
-                  ))}
+                    />
+                  </div>
+
+                  {moduloFiltro === 'todos' && (
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      {[
+                        { id: 'total', label: 'Todos' },
+                        { id: 'Oficina', label: 'Tecnológicos' },
+                        { id: 'Semáforo', label: 'Semáforos' },
+                        { id: 'Infraestructura', label: 'Infraestructura' }
+                      ].map(btn => (
+                        <button
+                          key={btn.id}
+                          onClick={() => setFiltroLista(btn.id)}
+                          style={{
+                            padding: '0.4rem 0.8rem',
+                            borderRadius: '8px',
+                            border: `1px solid ${filtroLista === btn.id ? COLORS.guinda : '#D1D5DB'}`,
+                            fontSize: '0.8rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            backgroundColor: filtroLista === btn.id ? COLORS.guinda : '#FFFFFF',
+                            color: filtroLista === btn.id ? '#FFFFFF' : '#374151'
+                          }}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: generandoPdf ? '1rem' : '2rem' }}>
-                {(generandoPdf || filtroLista === 'total' || filtroLista === 'Oficina') && (
-                  <div className="print-break-inside-avoid">
-                    <h3 style={{ color: '#691B31', borderBottom: '2px solid #691B31', paddingBottom: '0.35rem', marginBottom: '0.75rem', fontSize: generandoPdf ? '1rem' : '1.15rem' }}>Reportes Tecnológicos</h3>
-                    {reportesList.filter(r => r.tipo === 'Oficina').length === 0 ? (
-                      <p style={{ color: '#6F7271', fontSize: '0.9rem', margin: '0.5rem 0' }}>No hay reportes tecnológicos en este periodo.</p>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '900px', fontSize: '0.9rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1.5px solid #E5E7EB' }}>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Folio</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Fecha</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Solicitante</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Área / Sede</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Equipo / Serie</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Categoría</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'center', fontWeight: '700', color: '#374151' }}>Prioridad</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'center', fontWeight: '700', color: '#374151' }}>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportesFiltrados.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: '#6B7280' }}>
+                          No se encontraron reportes que coincidan con la búsqueda o filtros.
+                        </td>
+                      </tr>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: 'white', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', fontSize: generandoPdf ? '0.75rem' : '0.9rem' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f1f5f9' }}>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Folio</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Solicitante</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Cargo</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Sede/Área</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Categoría</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Prioridad</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Estado</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Fecha</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {reportesList.filter(r => r.tipo === 'Oficina').map(r => (
-                              <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                <td style={{ padding: '0.5rem' }}>{r.folio || 'N/A'}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.solicitante}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.cargo}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.sede} / {r.area}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.categoria}</td>
-                                <td style={{ padding: '0.5rem' }}>
-                                  <span style={{ textTransform: 'capitalize', color: r.prioridad === 'alta' ? '#dc2626' : r.prioridad === 'media' ? '#b45309' : '#166534' }}>{r.prioridad}</span>
-                                </td>
-                                <td style={{ padding: '0.5rem' }}>
-                                  <span style={{ fontWeight: '600', color: r.estado === 'resuelto' ? '#166534' : r.estado === 'en_proceso' ? '#b45309' : '#dc2626' }}>
-                                    {r.estado.replace('_', ' ').toUpperCase()}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '0.5rem' }}>{new Date(r.fecha).toLocaleDateString()}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
+                      reportesFiltrados.slice(0, 50).map(r => {
+                        const prio = (r.prioridad || '').toLowerCase()
+                        const estiloPri = prio === 'baja'
+                          ? { bg: '#FEF9C3', color: '#854D0E', label: 'Baja' }
+                          : prio === 'media'
+                            ? { bg: '#FFEDD5', color: '#9A3412', label: 'Media' }
+                            : prio === 'alta'
+                              ? { bg: '#FEE2E2', color: '#991B1B', label: 'Alta' }
+                              : { bg: '#F3F4F6', color: '#4B5563', label: r.prioridad || 'N/A' }
 
-                {(generandoPdf || filtroLista === 'total' || filtroLista === 'Semáforo') && (
-                  <div className="print-break-inside-avoid">
-                    <h3 style={{ color: '#BC955B', borderBottom: '2px solid #BC955B', paddingBottom: '0.35rem', marginBottom: '0.75rem', fontSize: generandoPdf ? '1rem' : '1.15rem' }}>Semáforos</h3>
-                    {reportesList.filter(r => r.tipo === 'Semáforo').length === 0 ? (
-                      <p style={{ color: '#6F7271', fontSize: '0.9rem', margin: '0.5rem 0' }}>No hay reportes de semáforos en este periodo.</p>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: 'white', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', fontSize: generandoPdf ? '0.75rem' : '0.9rem' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f1f5f9' }}>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Folio</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Jefe Turno</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Estación/Crucero</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Tipo de Falla</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Descripción (Notas)</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Estado</th>
-                              <th style={{ padding: '0.5rem', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>Fecha</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {reportesList.filter(r => r.tipo === 'Semáforo').map(r => (
-                              <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                <td style={{ padding: '0.5rem' }}>{r.folio || 'N/A'}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.solicitante}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.estacion} / {r.crucero}</td>
-                                <td style={{ padding: '0.5rem' }}>{r.tipoFalla}</td>
-                                <td style={{ padding: '0.5rem', fontStyle: 'italic', maxWidth: '200px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.notas}>{r.notas || 'Sin notas'}</td>
-                                <td style={{ padding: '0.5rem' }}>
-                                  <span style={{ fontWeight: '600', color: r.estado === 'resuelto' ? '#166534' : r.estado === 'en_proceso' ? '#b45309' : '#dc2626' }}>
-                                    {r.estado.replace('_', ' ').toUpperCase()}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '0.5rem' }}>{new Date(r.fecha).toLocaleDateString()}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                        const estiloEst = r.estado === 'resuelto'
+                          ? { bg: '#ECFDF5', color: '#065F46', label: 'Resuelto' }
+                          : r.estado === 'en_proceso'
+                            ? { bg: '#EFF6FF', color: '#1E40AF', label: 'En Proceso' }
+                            : { bg: '#FFFBEB', color: '#92400E', label: 'Pendiente' }
+
+                        const esSemaforo = r.tipo === 'Semáforo'
+                        const lineaPrincipalUbicacion = esSemaforo ? (r.crucero || '—') : (r.area || '—')
+                        const lineaSecundariaUbicacion = esSemaforo
+                          ? (r.estacion && r.estacion !== 'N/A' ? r.estacion : 'Red Semafórica')
+                          : (r.sede || '—')
+
+                        return (
+                          <tr
+                            key={`${r.tipo}-${r.id}`}
+                            style={{ borderBottom: '1px solid #F3F4F6', transition: 'background-color 0.15s ease' }}
+                            onMouseOver={e => { e.currentTarget.style.backgroundColor = '#F9FAFB' }}
+                            onMouseOut={e => { e.currentTarget.style.backgroundColor = 'transparent' }}
+                          >
+                            <td style={{ padding: '0.85rem 1rem', fontWeight: '700', color: '#691B31' }}>
+                              {r.folio}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', color: '#4B5563', whiteSpace: 'nowrap' }}>
+                              {r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
+                              {r.solicitante || '—'}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
+                              <div>{lineaPrincipalUbicacion}</div>
+                              <span style={{ fontSize: '0.775rem', color: '#9CA3AF' }}>{lineaSecundariaUbicacion}</span>
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
+                              {esSemaforo ? (
+                                <span style={{ fontSize: '0.85rem', color: '#6B7280' }}>Semáforos</span>
+                              ) : (
+                                <>
+                                  {r.equipo && r.equipo !== 'N/A' && (
+                                    <div style={{ fontSize: '0.85rem' }}>
+                                      <strong style={{ color: '#6B7280' }}>Inv:</strong> {r.equipo}
+                                    </div>
+                                  )}
+                                  {r.numeroSerie && (
+                                    <div style={{ fontSize: '0.85rem', marginTop: r.equipo && r.equipo !== 'N/A' ? '0.2rem' : '0' }}>
+                                      <strong style={{ color: '#6B7280' }}>Serie:</strong> {r.numeroSerie}
+                                    </div>
+                                  )}
+                                  {(!r.equipo || r.equipo === 'N/A') && !r.numeroSerie && '—'}
+                                </>
+                              )}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
+                              {r.categoria || '—'}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                              <span style={{
+                                padding: '0.25rem 0.65rem',
+                                borderRadius: '12px',
+                                backgroundColor: estiloPri.bg,
+                                color: estiloPri.color,
+                                fontWeight: '700',
+                                fontSize: '0.775rem',
+                                display: 'inline-block'
+                              }}>
+                                {estiloPri.label}
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                              <span style={{
+                                padding: '0.35rem 0.75rem',
+                                border: '1px solid #D1D5DB',
+                                borderRadius: '8px',
+                                backgroundColor: estiloEst.bg,
+                                color: estiloEst.color,
+                                fontWeight: '700',
+                                fontSize: '0.8rem',
+                                display: 'inline-block',
+                                whiteSpace: 'nowrap'
+                              }}>
+                                {estiloEst.label}
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      })
                     )}
-                  </div>
-                )}
+                  </tbody>
+                </table>
               </div>
             </div>
-          </>
+
+          </div>
         )}
       </div>
     </div>

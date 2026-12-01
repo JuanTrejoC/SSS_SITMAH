@@ -291,11 +291,11 @@ async function exportar(req, res) {
 
   const reportes = await prisma.reporteOficina.findMany({
     where: whereFinal,
-    include: { area: true, sede: true, categoria: true, evidencias: true },
+    include: { area: true, sede: true, categoria: true, cargo: true, atendidoPor: true, evidencias: true },
     orderBy: { id: ordenParam },
   });
 
-  const buffer = await exportarReportesOficina(reportes, incluirImagenes);
+  const buffer = await exportarReportesOficina(reportes, incluirImagenes, req.query);
 
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename=reportes-oficina.xlsx');
