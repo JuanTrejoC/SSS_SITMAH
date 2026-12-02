@@ -970,8 +970,18 @@ export default function DashboardSemaforos() {
                             disabled={r.estado === 'resuelto'}
                             onChange={(e) => {
                               const nuevoEstado = e.target.value;
-                              if (nuevoEstado === 'resuelto') {
-                                setConfirmResuelto({ visible: true, id: r.id });
+                              if (nuevoEstado === 'en_proceso' || nuevoEstado === 'resuelto') {
+                                abrirDetalle(r);
+                                Swal.fire({
+                                  toast: true,
+                                  position: 'top-end',
+                                  icon: 'info',
+                                  title: nuevoEstado === 'en_proceso'
+                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
+                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                  showConfirmButton: false,
+                                  timer: 3500
+                                });
                               } else {
                                 cambiarEstado(r.id, nuevoEstado);
                               }
@@ -989,7 +999,7 @@ export default function DashboardSemaforos() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso</option>
+                            <option value="en_proceso">En Proceso (Falta firma)</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
                           {r.modificado && (

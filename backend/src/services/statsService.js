@@ -1,4 +1,5 @@
 const prisma = require('../config/db');
+const { formatearCategoriaOtro } = require('../utils/categoriaOtro');
 
 function esReporteInfraestructura(r) {
   const folio = (r.folio || '').toUpperCase();
@@ -148,11 +149,22 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   ] = await Promise.all([
     prisma.reporteOficina.findMany({
       where: whereOficina,
-      include: { categoria: true, cargo: true, area: true, sede: true }
+      include: {
+        categoria: true,
+        cargo: true,
+        area: true,
+        sede: true,
+        atendidoPor: { select: { id: true, nombre: true, username: true, rol: true } }
+      }
     }),
     prisma.reporteSemaforo.findMany({
       where: whereSemaforo,
-      include: { tipoFalla: true, crucero: true, estacion: true }
+      include: {
+        tipoFalla: true,
+        crucero: true,
+        estacion: true,
+        atendidoPor: { select: { id: true, nombre: true, username: true, rol: true } }
+      }
     }),
     prisma.historialReporte.findMany({
       orderBy: { fecha: 'asc' },
@@ -211,6 +223,13 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   const statsInfra = contarEstados(soloInfraestructura);
   const statsSem = contarEstados(reportesSemaforoList);
 
+  const obtenerNombreTecnico = (r) => {
+    const manual = String(r.tecnicoAtendio || '').trim();
+    if (manual) return manual;
+    const usuario = String(r.atendidoPor?.nombre || r.atendidoPor?.username || '').trim();
+    return usuario || null;
+  };
+
   const mapTec = soloTecnologicos.map(r => ({
     id: r.id,
     tipo: 'Oficina',
@@ -218,6 +237,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     folio: r.folio || `RT-${r.id}`,
     solicitante: r.solicitante,
     categoria: r.categoria?.nombre || 'Soporte General',
+    categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Soporte General', 65),
+    descripcion: r.descripcion || '',
     cargo: r.cargo?.nombre || 'No especificado',
     sede: r.sede?.nombre || 'N/A',
     area: r.area?.nombre || 'N/A',
@@ -228,7 +249,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     fecha: r.createdAt,
     updatedAt: r.updatedAt,
     fechaResolucion: r.fechaResolucion,
-    tieneFirma: Boolean(r.firmaSatisfaccion)
+    tieneFirma: Boolean(r.firmaSatisfaccion),
+    tecnicoNombre: obtenerNombreTecnico(r)
   }));
 
   const mapInfra = soloInfraestructura.map(r => ({
@@ -238,6 +260,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     folio: r.folio || `RI-${r.id}`,
     solicitante: r.solicitante,
     categoria: r.categoria?.nombre || 'Infraestructura',
+    categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Infraestructura', 65),
+    descripcion: r.descripcion || '',
     cargo: r.cargo?.nombre || 'No especificado',
     sede: r.sede?.nombre || 'N/A',
     area: r.area?.nombre || 'N/A',
@@ -248,7 +272,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     fecha: r.createdAt,
     updatedAt: r.updatedAt,
     fechaResolucion: r.fechaResolucion,
-    tieneFirma: Boolean(r.firmaSatisfaccion)
+    tieneFirma: Boolean(r.firmaSatisfaccion),
+    tecnicoNombre: obtenerNombreTecnico(r)
   }));
 
   const mapSem = reportesSemaforoList.map(r => ({
@@ -258,17 +283,20 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     folio: r.folio || `RS-${r.id}`,
     solicitante: r.jefeTurno,
     notas: r.descripcion,
+    descripcion: r.descripcion || '',
     crucero: r.crucero?.nombre || 'N/A',
     estacion: r.estacion?.nombre || 'N/A',
     tipoFalla: r.tipoFalla?.nombre || 'Falla Vial',
     categoria: r.tipoFalla?.nombre || 'Falla Vial',
+    categoriaDetalle: formatearCategoriaOtro(r.tipoFalla?.nombre, r.descripcion, 'Falla Vial', 65),
     prioridad: r.prioridad || 'alta',
     estado: r.estado,
     fecha: r.createdAt,
     updatedAt: r.updatedAt,
     fechaResolucion: r.fechaResolucion,
     horaDano: r.horaDano,
-    tieneFirma: Boolean(r.firmaSatisfaccion)
+    tieneFirma: Boolean(r.firmaSatisfaccion),
+    tecnicoNombre: obtenerNombreTecnico(r)
   }));
 
   let reportesActivos = [];
@@ -299,23 +327,44 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   let slaDentro = 0;
   let slaFuera = 0;
   let resueltosConFirma = 0;
+  const fueraDeTiempoLista = [];
 
   reportesActivos.forEach(r => {
+    r.tiempoResolucionHoras = null;
+    r.fueraDeTiempo = false;
     if (r.estado === 'resuelto') {
       if (r.tieneFirma) resueltosConFirma++;
-      if (r.fechaResolucion) {
-        const diff = Math.max(0, new Date(r.fechaResolucion).getTime() - new Date(r.fecha).getTime());
-        sumaResolucionMs += diff;
-        conteoConResolucion++;
-        if (diff <= SLA_MS) slaDentro++;
-        else slaFuera++;
-      } else {
-        const diff = Math.max(0, new Date(r.updatedAt).getTime() - new Date(r.fecha).getTime());
-        if (diff <= SLA_MS) slaDentro++;
-        else slaFuera++;
+      const fechaCierre = r.fechaResolucion || r.updatedAt;
+      if (fechaCierre) {
+        const diff = Math.max(0, new Date(fechaCierre).getTime() - new Date(r.fecha).getTime());
+        const horas = Math.round((diff / 3600000) * 10) / 10;
+        r.tiempoResolucionHoras = horas;
+        if (r.fechaResolucion) {
+          sumaResolucionMs += diff;
+          conteoConResolucion++;
+        }
+        if (diff <= SLA_MS) {
+          slaDentro++;
+        } else {
+          slaFuera++;
+          r.fueraDeTiempo = true;
+          fueraDeTiempoLista.push({
+            id: r.id,
+            folio: r.folio,
+            tipo: r.tipoEtiqueta || r.tipo,
+            solicitante: r.solicitante || '—',
+            ubicacion: r.tipo === 'Semáforo' ? (r.crucero || '—') : `${r.area || '—'} / ${r.sede || '—'}`,
+            categoria: r.categoria || '—',
+            horas,
+            fecha: r.fecha,
+            fechaResolucion: fechaCierre
+          });
+        }
       }
     }
   });
+
+  fueraDeTiempoLista.sort((a, b) => b.horas - a.horas);
 
   const tiempoPromedioHoras = conteoConResolucion > 0
     ? Math.round((sumaResolucionMs / conteoConResolucion / 3600000) * 10) / 10
@@ -423,9 +472,9 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     };
   }
 
-  // Alertas de reportes rezagados (> 48 hrs abiertos o en proceso)
+  // Alertas de reportes rezagados (> 48 hrs pendientes sin atender; 'en_proceso' ya fue atendido y solo espera firma)
   const rezagadosLista = reportesActivos
-    .filter(r => r.estado !== 'resuelto')
+    .filter(r => r.estado === 'abierto')
     .map(r => {
       const horasAbierto = Math.max(0, Math.round((ahora.getTime() - new Date(r.fecha).getTime()) / 3600000));
       return {
@@ -654,6 +703,61 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   const resguardosActivos = resguardosList.filter(r => (r.estado || '').toLowerCase() === 'activo').length;
   const resguardosFirmados = resguardosList.filter(r => Boolean(r.archivoFirmado)).length;
 
+  // Atención por técnico (solo personal con al menos 1 reporte atendido/resuelto en el periodo)
+  const tecnicosMap = new Map();
+  reportesActivos.forEach(r => {
+    if (r.estado !== 'resuelto' && r.estado !== 'en_proceso') return;
+    if (!r.tecnicoNombre) return;
+    const clave = r.tecnicoNombre
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clave) return;
+
+    if (!tecnicosMap.has(clave)) {
+      tecnicosMap.set(clave, {
+        clave,
+        nombre: r.tecnicoNombre,
+        atendidos: 0,
+        resueltos: 0,
+        enProceso: 0,
+        sumaHoras: 0,
+        conHoras: 0,
+        porModulo: { oficina: 0, semaforo: 0, infraestructura: 0 }
+      });
+    }
+    const entry = tecnicosMap.get(clave);
+    entry.atendidos += 1;
+    if (r.estado === 'resuelto') {
+      entry.resueltos += 1;
+      if (r.tiempoResolucionHoras !== null && r.tiempoResolucionHoras !== undefined) {
+        entry.sumaHoras += r.tiempoResolucionHoras;
+        entry.conHoras += 1;
+      }
+    } else {
+      entry.enProceso += 1;
+    }
+    if (r.tipo === 'Oficina') entry.porModulo.oficina += 1;
+    else if (r.tipo === 'Semáforo') entry.porModulo.semaforo += 1;
+    else if (r.tipo === 'Infraestructura') entry.porModulo.infraestructura += 1;
+  });
+
+  const totalAtendidosTecnicos = Array.from(tecnicosMap.values()).reduce((s, t) => s + t.atendidos, 0);
+  const tecnicos = Array.from(tecnicosMap.values())
+    .map(t => ({
+      nombre: t.nombre,
+      atendidos: t.atendidos,
+      resueltos: t.resueltos,
+      enProceso: t.enProceso,
+      tasaCierre: t.atendidos > 0 ? Math.round((t.resueltos / t.atendidos) * 100) : 0,
+      participacion: totalAtendidosTecnicos > 0 ? Math.round((t.atendidos / totalAtendidosTecnicos) * 100) : 0,
+      tiempoPromedioHoras: t.conHoras > 0 ? Math.round((t.sumaHoras / t.conHoras) * 10) / 10 : null,
+      porModulo: t.porModulo
+    }))
+    .sort((a, b) => b.atendidos - a.atendidos || b.resueltos - a.resueltos || a.nombre.localeCompare(b.nombre));
+
   return {
     modulo: moduloNormalizado,
     totales: {
@@ -703,6 +807,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
       total: rezagadosLista.length,
       lista: rezagadosLista.slice(0, 6)
     },
+    fueraDeTiempoLista,
     reincidencias,
     flujoSankey: {
       etiquetaColumnaOrigen,
@@ -724,6 +829,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     topAreas,
     topSedes,
     topCruceros,
+    tecnicos,
     inventarioResumen: {
       equiposTecnologicos: {
         total: equiposTecnologicosTotal,

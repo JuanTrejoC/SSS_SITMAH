@@ -1334,7 +1334,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setFont(undefined, 'bold')
   doc.text('EN TIEMPO (<= 48h)', rightX + 3, miniY + 4.3)
   doc.setFontSize(10.2)
-  doc.text(`${kpis.slaDentro} reportes`, rightX + 3, miniY + 9.4)
+  doc.text(`${kpis.slaDentro} ${kpis.slaDentro === 1 ? 'reporte' : 'reportes'}`, rightX + 3, miniY + 9.4)
 
   doc.setFillColor(254, 242, 242)
   doc.setDrawColor(254, 202, 202)
@@ -1344,7 +1344,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setFont(undefined, 'bold')
   doc.text('FUERA DE TIEMPO', rightX + miniW + 7, miniY + 4.3)
   doc.setFontSize(10.2)
-  doc.text(`${kpis.slaFuera} reportes`, rightX + miniW + 7, miniY + 9.4)
+  doc.text(`${kpis.slaFuera} ${kpis.slaFuera === 1 ? 'reporte' : 'reportes'}`, rightX + miniW + 7, miniY + 9.4)
 
   // Línea inferior compacta respetando el margen derecho del recuadro
   doc.setFontSize(6.8)
@@ -1357,7 +1357,48 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     { maxWidth: rightW }
   )
 
-  currentY += boxH + 4.5
+  currentY += boxH + 3
+
+  // Identificación directa de folio(s) resueltos fuera de tiempo (> 48h)
+  const SLA_48H_MS = 48 * 3600000
+  const fueraListaPdf = Array.isArray(stats?.fueraDeTiempoLista) && stats.fueraDeTiempoLista.length > 0
+    ? stats.fueraDeTiempoLista
+    : reportes
+        .map(r => {
+          if (r.fueraDeTiempo) return { folio: r.folio, horas: r.tiempoResolucionHoras }
+          if (r.estado === 'resuelto' && r.fecha && (r.fechaResolucion || r.updatedAt)) {
+            const diff = Math.max(0, new Date(r.fechaResolucion || r.updatedAt).getTime() - new Date(r.fecha).getTime())
+            if (diff > SLA_48H_MS) {
+              return { folio: r.folio, horas: Math.round((diff / 3600000) * 10) / 10 }
+            }
+          }
+          return null
+        })
+        .filter(Boolean)
+        .sort((a, b) => (b.horas || 0) - (a.horas || 0))
+
+  if (fueraListaPdf.length > 0) {
+    const foliosTxt = fueraListaPdf
+      .slice(0, 5)
+      .map(f => `${f.folio} (${f.horas != null ? `${f.horas} hrs` : '+48h'})`)
+      .join('  ·  ') + (fueraListaPdf.length > 5 ? `  ·  +${fueraListaPdf.length - 5} más` : '')
+
+    doc.setFillColor(254, 242, 242)
+    doc.setDrawColor(254, 202, 202)
+    doc.roundedRect(margin, currentY, contentWidth, 7, 1.2, 1.2, 'FD')
+    doc.setFontSize(7.1)
+    doc.setFont(undefined, 'bold')
+    doc.setTextColor(185, 28, 28)
+    doc.text(
+      `${fueraListaPdf.length === 1 ? 'Folio fuera de tiempo (+48h):' : 'Folios fuera de tiempo (+48h):'}  ${foliosTxt}`,
+      margin + 3,
+      currentY + 4.6,
+      { maxWidth: contentWidth - 6 }
+    )
+    currentY += 10
+  } else {
+    currentY += 1.5
+  }
 
   // ==================== SECCIÓN II: INCIDENCIAS MÁS FRECUENTES + HISTORIAL MENSUAL ====================
   if (topIncidencias.length > 0 || porMes.length > 0) {
@@ -1589,13 +1630,64 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     currentY = doc.lastAutoTable.finalY + 6
   }
 
+  // ==================== SECCIÓN: ATENCIÓN POR TÉCNICO ====================
+  const tecnicosPdf = Array.isArray(stats?.tecnicos) ? stats.tecnicos : []
+  if (tecnicosPdf.length > 0) {
+    asegurarEspacio(45)
+    currentY = dibujarBarraSeccion(
+      doc,
+      currentY,
+      `${roman(secNum++)}. ATENCIÓN POR TÉCNICO`,
+      `${tecnicosPdf.length} ${tecnicosPdf.length === 1 ? 'técnico' : 'técnicos'}`
+    )
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { top: 12, bottom: 14, left: margin, right: margin },
+      head: [['#', 'TÉCNICO', 'RESUELTOS', 'EN PROCESO', 'TOTAL ATENDIDOS', 'PARTICIPACIÓN']],
+      body: tecnicosPdf.map((t, i) => [
+        String(i + 1),
+        t.nombre,
+        String(t.resueltos),
+        String(t.enProceso),
+        String(t.atendidos),
+        `${t.participacion}%`
+      ]),
+      theme: 'plain',
+      headStyles: {
+        fillColor: [241, 245, 249],
+        textColor: [105, 27, 49],
+        fontStyle: 'bold',
+        fontSize: 7.2,
+        halign: 'center',
+        cellPadding: 1.9
+      },
+      styles: {
+        fontSize: 7.4,
+        textColor: [51, 65, 85],
+        cellPadding: 2,
+        lineColor: [241, 245, 249],
+        lineWidth: 0.2
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 10 },
+        1: { fontStyle: 'bold', textColor: [15, 23, 42] },
+        2: { halign: 'center', fontStyle: 'bold', textColor: [6, 95, 70], cellWidth: 26 },
+        3: { halign: 'center', textColor: [30, 64, 175], cellWidth: 26 },
+        4: { halign: 'center', fontStyle: 'bold', textColor: [105, 27, 49], cellWidth: 30 },
+        5: { halign: 'center', fontStyle: 'bold', cellWidth: 28 }
+      }
+    })
+    currentY = doc.lastAutoTable.finalY + 6
+  }
+
   // ==================== SECCIÓN V: REPORTES REZAGADOS (+48 HRS) ====================
   if (rezagados.lista.length > 0) {
     asegurarEspacio(48)
     currentY = dibujarBarraSeccion(
       doc,
       currentY,
-      `${roman(secNum++)}. REPORTES REZAGADOS (+48 HRS SIN RESOLVER)`,
+      `${roman(secNum++)}. REPORTES REZAGADOS (+48 HRS SIN ATENDER)`,
       `${rezagados.total} alerta${rezagados.total === 1 ? '' : 's'}`
     )
 
@@ -1644,13 +1736,20 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     currentY = doc.lastAutoTable.finalY + 5.5
   }
 
-  // ==================== SECCIÓN VI: CRUCEROS CON FALLAS FRECUENTES ====================
+  // ==================== SECCIÓN VI: CRUCEROS / EQUIPOS CON FALLAS FRECUENTES ====================
   if (reincidencias.length > 0) {
     asegurarEspacio(40)
+    const tituloReincidencias = modulo === 'oficina'
+      ? 'EQUIPOS CON FALLAS FRECUENTES'
+      : modulo === 'infraestructura'
+        ? 'SEDES CON FALLAS FRECUENTES'
+        : modulo === 'semaforo'
+          ? 'CRUCEROS CON FALLAS FRECUENTES'
+          : 'CRUCEROS Y EQUIPOS CON FALLAS FRECUENTES'
     currentY = dibujarBarraSeccion(
       doc,
       currentY,
-      `${roman(secNum++)}. CRUCEROS CON FALLAS FRECUENTES`,
+      `${roman(secNum++)}. ${tituloReincidencias}`,
       `${reincidencias.length} caso${reincidencias.length === 1 ? '' : 's'}`
     )
 
@@ -1704,39 +1803,47 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
       r.solicitante || '—',
       r.tipo === 'Semáforo' ? (r.crucero || r.estacion || '—') : `${r.area || '—'} / ${r.sede || '—'}`,
-      r.categoria || '—',
+      r.categoriaDetalle || r.categoria || '—',
+      r.tecnicoNombre || 'Sin asignar',
       r.estado === 'resuelto' ? 'Resuelto' : r.estado === 'en_proceso' ? 'En Proceso' : 'Pendiente'
     ])
 
     autoTable(doc, {
       startY: currentY,
       margin: { top: 12, bottom: 14, left: margin, right: margin },
-      head: [['#', 'FOLIO', 'FECHA', 'SOLICITANTE', 'ÁREA / CRUCERO', 'CATEGORÍA', 'ESTADO']],
+      head: [['#', 'FOLIO', 'FECHA', 'SOLICITANTE', 'ÁREA / CRUCERO', 'CATEGORÍA', 'TÉCNICO', 'ESTADO']],
       body: bodyDetalle,
       theme: 'striped',
       headStyles: {
         fillColor: [105, 27, 49],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 7.2,
+        fontSize: 7.0,
         halign: 'center'
       },
       styles: {
-        fontSize: 6.9,
+        fontSize: 6.7,
         textColor: [51, 65, 85],
-        cellPadding: 1.8
+        cellPadding: 1.7
       },
       columnStyles: {
         0: { halign: 'center', cellWidth: 7 },
-        1: { halign: 'center', cellWidth: 23, fontStyle: 'bold', textColor: [105, 27, 49] },
-        2: { halign: 'center', cellWidth: 19 },
-        3: { cellWidth: 32 },
-        4: { cellWidth: 50 },
-        5: { cellWidth: 34 },
-        6: { halign: 'center', cellWidth: 22, fontStyle: 'bold' }
+        1: { halign: 'center', cellWidth: 20, fontStyle: 'bold', textColor: [105, 27, 49] },
+        2: { halign: 'center', cellWidth: 16 },
+        3: { cellWidth: 27 },
+        4: { cellWidth: 42 },
+        5: { cellWidth: 29 },
+        6: { cellWidth: 26 },
+        7: { halign: 'center', cellWidth: 20, fontStyle: 'bold' }
       },
       didParseCell: (data) => {
         if (data.section === 'body' && data.column.index === 6) {
+          if (String(data.cell.raw || '').trim() === 'Sin asignar') {
+            data.cell.styles.textColor = [148, 163, 184]
+            data.cell.styles.fontStyle = 'italic'
+          }
+        }
+        if (data.section === 'body' && data.column.index === 7) {
           const val = String(data.cell.raw || '').toLowerCase()
           if (val === 'resuelto') {
             data.cell.styles.textColor = [6, 95, 70]

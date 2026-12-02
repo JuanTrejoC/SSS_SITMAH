@@ -1009,8 +1009,18 @@ export default function DashboardInfraestructura() {
                             value={rep.estado}
                             onChange={(e) => {
                               const nuevo = e.target.value
-                              if (nuevo === 'resuelto') {
-                                setConfirmResuelto({ visible: true, id: rep.id })
+                              if (nuevo === 'en_proceso' || nuevo === 'resuelto') {
+                                abrirDetalle(rep)
+                                Swal.fire({
+                                  toast: true,
+                                  position: 'top-end',
+                                  icon: 'info',
+                                  title: nuevo === 'en_proceso'
+                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
+                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                  showConfirmButton: false,
+                                  timer: 3500
+                                })
                               } else {
                                 cambiarEstado(rep.id, nuevo)
                               }
@@ -1022,12 +1032,12 @@ export default function DashboardInfraestructura() {
                               fontWeight: '700',
                               border: '1px solid #D1D5DB',
                               cursor: 'pointer',
-                              backgroundColor: esResuelto ? '#D1FAE5' : (esProceso ? '#FEF3C7' : '#FEE2E2'),
-                              color: esResuelto ? '#065F46' : (esProceso ? '#92400E' : '#991B1B')
+                              backgroundColor: esResuelto ? '#D1FAE5' : (esProceso ? '#EFF6FF' : '#FEE2E2'),
+                              color: esResuelto ? '#065F46' : (esProceso ? '#1E40AF' : '#991B1B')
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso</option>
+                            <option value="en_proceso">En Proceso (Falta firma)</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
                         </td>

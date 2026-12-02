@@ -102,7 +102,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.beginPath()
     }
-  }, [reporte?.id, reporte?.fechaResolucion, currentUser?.nombre, currentUser?.username])
+  }, [reporte?.id, reporte?.estado, reporte?.fechaResolucion, reporte?.tecnicoAtendio, reporte?.diagnosticoSolucion, currentUser?.nombre, currentUser?.username])
 
   const configurarCanvasCtx = (ctx) => {
     if (!ctx) return
@@ -297,6 +297,104 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     }
   }
 
+  const obtenerEndpointEstado = () => {
+    if (tipo === 'oficina') return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/estado`
+    if (tipo === 'infraestructura') return `${apiBaseUrl}/api/admin/reportes/infraestructura/${reporte.id}/estado`
+    return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/estado`
+  }
+
+  const obtenerEndpointModificar = () => {
+    if (tipo === 'semaforo') return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/modificar-resuelto`
+    return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/modificar-resuelto`
+  }
+
+  // Guardar atención como En Proceso cuando solo falta la firma de conformidad
+  const guardarEnProcesoSinFirma = async (omitirConfirmacion = false) => {
+    const tieneEvidenciaPrevia = reporte.evidencias && reporte.evidencias.length > 0
+    const tieneNuevaEvidencia = datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0
+
+    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
+      Swal.fire({
+        title: 'Evidencia Fotográfica Requerida',
+        text: 'Para guardar como En Proceso (pendiente de firma) adjunta al menos una fotografía de la atención realizada.',
+        icon: 'warning',
+        confirmButtonColor: '#BC955B'
+      })
+      return
+    }
+
+    if (!datosCierre.tecnicoAtendio.trim()) {
+      Swal.fire({
+        title: 'Campo obligatorio',
+        text: 'Por favor indique quién atendió el reporte.',
+        icon: 'warning',
+        confirmButtonColor: '#BC955B'
+      })
+      return
+    }
+
+    if (!omitirConfirmacion) {
+      const confirm = await Swal.fire({
+        title: '¿Guardar en Proceso (Falta firma)?',
+        text: 'Se registrará el técnico, diagnóstico y evidencia. El reporte quedará en "En Proceso" hasta que el solicitante pueda firmar para cerrarlo como Resuelto.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#1E40AF',
+        cancelButtonColor: '#6B7280',
+        confirmButtonText: 'Sí, guardar en proceso',
+        cancelButtonText: 'Cancelar'
+      })
+      if (!confirm.isConfirmed) return
+    }
+
+    setGuardando(true)
+
+    try {
+      const formData = new FormData()
+      formData.append('estado', 'en_proceso')
+      formData.append('tecnico_atendio', datosCierre.tecnicoAtendio.trim())
+      formData.append('fecha_resolucion', construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion))
+      formData.append('diagnostico_solucion', datosCierre.diagnostico.trim() || 'Reporte atendido — pendiente firma de conformidad.')
+      formData.append('comentario', 'Atendido — pendiente firma de conformidad del solicitante')
+
+      if (datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0) {
+        datosCierre.evidenciasSolucion.forEach((arch) => {
+          formData.append('evidencia', arch)
+        })
+      }
+
+      const res = await fetch(obtenerEndpointEstado(), {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${currentUser?.token}`
+        },
+        body: formData
+      })
+
+      const json = await res.json()
+
+      if (res.ok && json.ok) {
+        eliminarTodasFotosSolucion()
+        Swal.fire(
+          '¡Guardado en Proceso!',
+          'La atención y evidencia fueron guardadas. Cuando el solicitante esté disponible, abre este reporte para recabar su firma y cerrarlo como Resuelto.',
+          'success'
+        )
+        notificarCambioReporte()
+        if (onActualizado) {
+          onActualizado(json.data)
+        }
+      } else {
+        Swal.fire('Error', json.error || 'No se pudo guardar el reporte en proceso.', 'error')
+      }
+    } catch (err) {
+      console.error('Error al guardar reporte en proceso:', err)
+      Swal.fire('Error de red', 'No se pudo conectar con el servidor para guardar el avance.', 'error')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
   // Guardar y resolver el reporte por primera vez
   const resolverReporte = async () => {
     // 1. Validar que exista al menos una evidencia
@@ -324,14 +422,21 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       return
     }
 
-    // 3. Validar firma de satisfacción
+    // 3. Validar firma de satisfacción — ofrecer guardar en Proceso si el solicitante no pudo firmar aún
     if (!hayFirma && !reporte.firmaSatisfaccion) {
-      Swal.fire({
-        title: 'Firma Requerida',
-        text: 'Por favor capture la firma de satisfacción del solicitante en el recuadro.',
-        icon: 'warning',
-        confirmButtonColor: '#BC955B'
+      const opcion = await Swal.fire({
+        title: 'Falta la firma de conformidad',
+        text: 'Si ya atendiste el reporte pero el solicitante no se encuentra para firmar, puedes guardarlo en "En Proceso (Falta firma)" y recabar la firma después.',
+        icon: 'info',
+        showCancelButton: true,
+        confirmButtonColor: '#1E40AF',
+        cancelButtonColor: '#6B7280',
+        confirmButtonText: 'Guardar en Proceso (Falta firma)',
+        cancelButtonText: 'Capturar firma ahora'
       })
+      if (opcion.isConfirmed) {
+        await guardarEnProcesoSinFirma(true)
+      }
       return
     }
 
@@ -373,11 +478,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         })
       }
 
-      const endpoint = tipo === 'oficina'
-        ? `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/estado`
-        : `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/estado`
-
-      const res = await fetch(endpoint, {
+      const res = await fetch(obtenerEndpointEstado(), {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${currentUser?.token}`
@@ -449,11 +550,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         })
       }
 
-      const endpoint = tipo === 'oficina'
-        ? `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/modificar-resuelto`
-        : `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/modificar-resuelto`
-
-      const res = await fetch(endpoint, {
+      const res = await fetch(obtenerEndpointModificar(), {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${currentUser?.token}`
@@ -1014,16 +1111,49 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   // =========================================================================
   // RENDER: CUANDO EL REPORTE ESTÁ EN PROCESO (O ABIERTO) - FORMULARIO DE CIERRE
   // =========================================================================
+  const fotosSolucionGuardadas = reporte.evidencias?.filter(e => e.tipo === 'solucion') || []
+  const esPendienteFirma = reporte.estado === 'en_proceso'
+
   return (
     <div style={{ marginTop: '1.5rem', borderTop: '1px solid #E5E7EB', paddingTop: '1.25rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
         <strong style={{ fontSize: '0.95rem', color: '#111827' }}>
           Atención y Cierre del Reporte:
         </strong>
-        <span style={{ fontSize: '0.75rem', backgroundColor: '#F3F4F6', color: '#4B5563', padding: '0.2rem 0.6rem', borderRadius: '6px', fontWeight: '600', border: '1px solid #E5E7EB' }}>
-          Estado: {reporte.estado === 'en_proceso' ? 'En Proceso' : 'Pendiente'}
+        <span style={{
+          fontSize: '0.75rem',
+          backgroundColor: esPendienteFirma ? '#EFF6FF' : '#FFFBEB',
+          color: esPendienteFirma ? '#1E40AF' : '#92400E',
+          padding: '0.25rem 0.65rem',
+          borderRadius: '6px',
+          fontWeight: '700',
+          border: `1px solid ${esPendienteFirma ? '#BFDBFE' : '#FDE68A'}`
+        }}>
+          {esPendienteFirma ? 'En Proceso · Falta firma' : 'Estado: Pendiente'}
         </span>
       </div>
+
+      {esPendienteFirma && (
+        <div style={{
+          backgroundColor: '#EFF6FF',
+          border: '1px solid #BFDBFE',
+          borderRadius: '10px',
+          padding: '0.75rem 0.95rem',
+          marginBottom: '1rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.65rem',
+          color: '#1E3A8A',
+          fontSize: '0.83rem',
+          lineHeight: 1.45
+        }}>
+          <FaSignature size={18} style={{ flexShrink: 0, color: '#1D4ED8' }} />
+          <div>
+            <strong>Reporte atendido — pendiente de firma de conformidad.</strong>{' '}
+            Los datos y evidencia ya fueron registrados. Recaba la firma del solicitante abajo y haz clic en <strong>Cerrar Reporte como Resuelto</strong>.
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         
@@ -1151,6 +1281,31 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             style={{ display: 'none' }}
             id={`input-camera-fallback-${reporte.id}`}
           />
+
+          {fotosSolucionGuardadas.length > 0 && (
+            <div style={{ marginBottom: '0.75rem', padding: '0.7rem', borderRadius: '10px', backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#065F46', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <FaCheck size={11} /> Evidencia de solución ya guardada ({fotosSolucionGuardadas.length}):
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                {fotosSolucionGuardadas.map((ev) => (
+                  <a
+                    key={ev.id}
+                    href={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid #A7F3D0', width: '92px', height: '72px', backgroundColor: '#FFFFFF' }}
+                  >
+                    <img
+                      src={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
+                      alt={ev.filename || 'Evidencia guardada'}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
 
           {vistasPreviasEvidencia.length === 0 ? (
             <div style={{ border: '2px dashed #CBD5E1', borderRadius: '10px', padding: '1.25rem', backgroundColor: '#F8FAFC', textAlign: 'center' }}>
@@ -1360,9 +1515,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
         {/* FIRMA DIGITAL DE SATISFACCIÓN */}
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.4rem' }}>
             <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#374151', margin: 0 }}>
-              Firma de Satisfacción / Conformidad <span style={{ color: '#DC2626' }}>*</span>
+              Firma de Satisfacción / Conformidad <span style={{ color: '#DC2626' }}>*</span>{' '}
+              <span style={{ fontSize: '0.75rem', fontWeight: '500', color: '#64748B' }}>
+                (Si el solicitante no está disponible, guarda en Proceso y recábala después)
+              </span>
             </label>
             <button
               type="button"
@@ -1411,8 +1569,37 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
           </div>
         </div>
 
-        {/* BOTÓN DE CIERRE DEFINITIVO */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+        {/* BOTONES DE GUARDADO EN PROCESO (FALTA FIRMA) Y CIERRE DEFINITIVO */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            disabled={guardando}
+            onClick={() => guardarEnProcesoSinFirma(false)}
+            style={{
+              backgroundColor: '#EFF6FF',
+              color: '#1E40AF',
+              border: '1.5px solid #93C5FD',
+              padding: '0.65rem 1.25rem',
+              borderRadius: '8px',
+              fontWeight: '700',
+              fontSize: '0.88rem',
+              cursor: guardando ? 'not-allowed' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
+            }}
+          >
+            {guardando ? (
+              <>
+                <i className="fa-solid fa-spinner fa-spin"></i> Guardando...
+              </>
+            ) : (
+              <>
+                <FaSave /> {esPendienteFirma ? 'Actualizar En Proceso (Falta firma)' : 'Guardar en Proceso (Falta firma)'}
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             disabled={guardando}
@@ -1425,7 +1612,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
               borderRadius: '8px',
               fontWeight: '700',
               fontSize: '0.9rem',
-              cursor: 'pointer',
+              cursor: guardando ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.5rem',

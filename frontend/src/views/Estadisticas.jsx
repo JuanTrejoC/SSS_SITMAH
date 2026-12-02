@@ -19,7 +19,8 @@ import {
   Repeat,
   Calendar,
   CheckCircle2,
-  FileDown
+  FileDown,
+  Users
 } from 'lucide-react'
 
 const COLORS = {
@@ -352,7 +353,7 @@ function DiagramaFlujo({ flujo, total }) {
 /**
  * Medidor semicircular de cumplimiento de tiempo de respuesta (<= 48 horas)
  */
-function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0 }) {
+function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], soloFueraActivo = false, onVerFueraDeTiempo }) {
   const clamped = Math.max(0, Math.min(100, porcentaje))
   const r = 70
   const cx = 100
@@ -398,16 +399,82 @@ function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0 }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', width: '100%', maxWidth: '320px' }}>
+      <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', width: '100%', maxWidth: '340px' }}>
         <div style={{ flex: 1, backgroundColor: COLORS.verdeSuave, border: '1px solid #BBF7D0', borderRadius: '8px', padding: '0.5rem', textAlign: 'center' }}>
           <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.verdeOscuro }}>En tiempo (≤ 48h)</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: COLORS.verdeOscuro }}>{dentro}</div>
         </div>
-        <div style={{ flex: 1, backgroundColor: COLORS.rojoSuave, border: '1px solid #FECACA', borderRadius: '8px', padding: '0.5rem', textAlign: 'center' }}>
+        <button
+          type="button"
+          onClick={() => { if (fuera > 0 && onVerFueraDeTiempo) onVerFueraDeTiempo() }}
+          disabled={fuera === 0}
+          title={fuera > 0 ? 'Clic para filtrar los reportes fuera de tiempo en el detalle' : ''}
+          style={{
+            flex: 1,
+            backgroundColor: soloFueraActivo ? '#FEE2E2' : COLORS.rojoSuave,
+            border: `1px solid ${soloFueraActivo ? COLORS.rojo : '#FECACA'}`,
+            borderRadius: '8px',
+            padding: '0.5rem',
+            textAlign: 'center',
+            cursor: fuera > 0 ? 'pointer' : 'default',
+            transition: 'all 0.15s ease'
+          }}
+        >
           <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.rojo }}>Fuera de tiempo</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: COLORS.rojo }}>{fuera}</div>
-        </div>
+          {fuera > 0 && (
+            <div style={{ fontSize: '0.66rem', color: '#991B1B', marginTop: '0.1rem', textDecoration: 'underline' }}>
+              {soloFueraActivo ? 'Quitar filtro' : 'Ver folio(s)'}
+            </div>
+          )}
+        </button>
       </div>
+
+      {fueraLista.length > 0 && (
+        <div
+          style={{
+            marginTop: '0.75rem',
+            width: '100%',
+            maxWidth: '340px',
+            backgroundColor: '#FEF2F2',
+            border: '1px solid #FECACA',
+            borderRadius: '8px',
+            padding: '0.5rem 0.65rem',
+            fontSize: '0.74rem',
+            color: '#991B1B'
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+            {fueraLista.length === 1 ? 'Reporte fuera de tiempo (+48h):' : `Reportes fuera de tiempo (+48h):`}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+            {fueraLista.slice(0, 4).map((item) => (
+              <button
+                key={`${item.tipo}-${item.folio}`}
+                type="button"
+                onClick={() => onVerFueraDeTiempo && onVerFueraDeTiempo(item.folio)}
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #FCA5A5',
+                  borderRadius: '6px',
+                  padding: '0.18rem 0.45rem',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: '#991B1B',
+                  cursor: 'pointer'
+                }}
+              >
+                {item.folio} · {item.horas} hrs
+              </button>
+            ))}
+            {fueraLista.length > 4 && (
+              <span style={{ alignSelf: 'center', fontSize: '0.71rem', color: '#B91C1C', fontWeight: 600 }}>
+                +{fueraLista.length - 4} más
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -473,11 +540,35 @@ export default function Estadisticas() {
   const aniosDisponibles = [anioActual - 2, anioActual - 1, anioActual, anioActual + 1].map(String)
 
   const [filtroLista, setFiltroLista] = useState('total')
+  const [soloFueraDeTiempo, setSoloFueraDeTiempo] = useState(false)
+  const [tecnicoFiltro, setTecnicoFiltro] = useState('')
   const [tabUbicacion, setTabUbicacion] = useState('areas')
   const [busqueda, setBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
   const [generandoPdf, setGenerandoPdf] = useState(false)
   const [stats, setStats] = useState(null)
+  const tablaDetalleRef = useRef(null)
+
+  const seleccionarTecnico = (nombreTecnico) => {
+    setTecnicoFiltro(prev => (prev === nombreTecnico ? '' : nombreTecnico))
+    setSoloFueraDeTiempo(false)
+    setTimeout(() => {
+      tablaDetalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }
+
+  const verReportesFueraDeTiempo = (folioEspecifico = null) => {
+    if (folioEspecifico) {
+      setSoloFueraDeTiempo(true)
+      setBusqueda(folioEspecifico)
+    } else {
+      setBusqueda('')
+      setSoloFueraDeTiempo(prev => !prev)
+    }
+    setTimeout(() => {
+      tablaDetalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }
 
   const handleDescargarPDF = async () => {
     if (!stats || generandoPdf) return
@@ -509,6 +600,8 @@ export default function Estadisticas() {
   const cambiarModulo = (nuevoModulo) => {
     setModuloFiltro(nuevoModulo)
     setFiltroLista('total')
+    setSoloFueraDeTiempo(false)
+    setTecnicoFiltro('')
     if (nuevoModulo === 'semaforo') {
       setTabUbicacion('cruceros')
     } else if (nuevoModulo === 'infraestructura') {
@@ -581,10 +674,46 @@ export default function Estadisticas() {
 
   const primeraRespFmt = formatearTiempoRespuesta(kpis.primeraRespuestaMin)
 
+  const fueraDeTiempoLista = useMemo(() => {
+    if (Array.isArray(stats?.fueraDeTiempoLista) && stats.fueraDeTiempoLista.length > 0) {
+      return stats.fueraDeTiempoLista
+    }
+    const SLA_48H_MS = 48 * 3600000
+    return (stats?.reportes || [])
+      .map(r => {
+        if (r.fueraDeTiempo) return { folio: r.folio, tipo: r.tipo, horas: r.tiempoResolucionHoras }
+        if (r.estado === 'resuelto' && r.fecha && (r.fechaResolucion || r.updatedAt)) {
+          const diff = Math.max(0, new Date(r.fechaResolucion || r.updatedAt).getTime() - new Date(r.fecha).getTime())
+          if (diff > SLA_48H_MS) {
+            return { folio: r.folio, tipo: r.tipo, horas: Math.round((diff / 3600000) * 10) / 10 }
+          }
+        }
+        return null
+      })
+      .filter(Boolean)
+      .sort((a, b) => (b.horas || 0) - (a.horas || 0))
+  }, [stats])
+
+  const tecnicosLista = stats?.tecnicos || []
+
+  const normalizarClaveTecnico = (txt) =>
+    String(txt || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+
   const reportesFiltrados = useMemo(() => {
     const lista = stats?.reportes || []
+    const claveTecFiltro = tecnicoFiltro ? normalizarClaveTecnico(tecnicoFiltro) : ''
     return lista.filter(r => {
       if (moduloFiltro === 'todos' && filtroLista !== 'total' && r.tipo !== filtroLista) return false
+      if (soloFueraDeTiempo && !r.fueraDeTiempo) return false
+      if (claveTecFiltro) {
+        if (r.estado !== 'resuelto' && r.estado !== 'en_proceso') return false
+        if (normalizarClaveTecnico(r.tecnicoNombre) !== claveTecFiltro) return false
+      }
       if (!busqueda.trim()) return true
       const q = busqueda.toLowerCase()
       return (
@@ -593,10 +722,12 @@ export default function Estadisticas() {
         (r.area || '').toLowerCase().includes(q) ||
         (r.crucero || '').toLowerCase().includes(q) ||
         (r.categoria || '').toLowerCase().includes(q) ||
+        (r.categoriaDetalle || '').toLowerCase().includes(q) ||
+        (r.tecnicoNombre || '').toLowerCase().includes(q) ||
         (r.sede || '').toLowerCase().includes(q)
       )
     })
-  }, [stats, moduloFiltro, filtroLista, busqueda])
+  }, [stats, moduloFiltro, filtroLista, soloFueraDeTiempo, tecnicoFiltro, busqueda])
 
   const filtrosPeriodo = [
     { id: 'dia', label: 'Día' },
@@ -1197,6 +1328,9 @@ export default function Estadisticas() {
                   porcentaje={kpis.cumplimientoSla}
                   dentro={kpis.slaDentro}
                   fuera={kpis.slaFuera}
+                  fueraLista={fueraDeTiempoLista}
+                  soloFueraActivo={soloFueraDeTiempo}
+                  onVerFueraDeTiempo={verReportesFueraDeTiempo}
                 />
               </div>
 
@@ -1513,6 +1647,165 @@ export default function Estadisticas() {
               </div>
             )}
 
+            {/* FILA 5B: ATENCIÓN POR TÉCNICO (SOLO PERSONAL CON >= 1 REPORTE ATENDIDO) */}
+            <div style={CARD}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.95rem', flexWrap: 'wrap' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <Users size={16} color={COLORS.guinda} />
+                    Atención por técnico
+                  </h2>
+                  <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
+                    Personal con al menos un reporte atendido o resuelto en el periodo · Haz clic en un técnico para ver sus reportes
+                  </p>
+                </div>
+                <span style={{
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  padding: '0.22rem 0.65rem',
+                  borderRadius: '999px',
+                  backgroundColor: COLORS.guindaSuave,
+                  color: COLORS.guinda,
+                  flexShrink: 0
+                }}>
+                  {tecnicosLista.length} {tecnicosLista.length === 1 ? 'técnico' : 'técnicos'}
+                </span>
+              </div>
+
+              {tecnicosLista.length === 0 ? (
+                <div style={{ padding: '1.5rem 1rem', textAlign: 'center', color: COLORS.textMuted, fontSize: '0.86rem', backgroundColor: COLORS.bg, borderRadius: '8px', border: `1px solid ${COLORS.border}` }}>
+                  Sin reportes atendidos por técnicos en este periodo.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: tecnicosLista.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(360px, 1fr))',
+                    gap: '0.7rem'
+                  }}>
+                    {(() => {
+                      const totalAtendidosGlobal = tecnicosLista.reduce((acc, t) => acc + t.atendidos, 0) || 1
+                      return tecnicosLista.map((tec, idx) => {
+                        const pctBarraResueltos = (tec.resueltos / totalAtendidosGlobal) * 100
+                        const pctBarraProceso = (tec.enProceso / totalAtendidosGlobal) * 100
+                        const activo = tecnicoFiltro === tec.nombre
+                        const esLider = idx === 0
+                        const iniciales = tec.nombre
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map(w => w[0]?.toUpperCase() || '')
+                          .join('')
+
+                        const partesMod = []
+                        if (moduloFiltro === 'todos') {
+                          if (tec.porModulo?.oficina > 0) partesMod.push(`${tec.porModulo.oficina} Tec.`)
+                          if (tec.porModulo?.semaforo > 0) partesMod.push(`${tec.porModulo.semaforo} Sem.`)
+                          if (tec.porModulo?.infraestructura > 0) partesMod.push(`${tec.porModulo.infraestructura} Infra.`)
+                        }
+
+                        return (
+                          <button
+                            key={`${tec.nombre}-${idx}`}
+                            type="button"
+                            onClick={() => seleccionarTecnico(tec.nombre)}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              gap: '0.5rem',
+                              padding: '0.75rem 0.9rem',
+                              borderRadius: '10px',
+                              backgroundColor: activo ? COLORS.guindaSuave : esLider ? '#FDFBF7' : COLORS.bg,
+                              border: `1px solid ${activo ? COLORS.guinda : esLider ? '#E2CFAF' : COLORS.border}`,
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                                <span style={{
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  color: esLider ? COLORS.guinda : COLORS.textMuted,
+                                  minWidth: '18px'
+                                }}>
+                                  #{idx + 1}
+                                </span>
+                                <span style={{
+                                  width: '30px',
+                                  height: '30px',
+                                  borderRadius: '50%',
+                                  backgroundColor: esLider ? COLORS.guinda : COLORS.dorado,
+                                  color: '#FFFFFF',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  flexShrink: 0
+                                }}>
+                                  {iniciales || 'T'}
+                                </span>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: COLORS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {tec.nombre}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: COLORS.textMuted, marginTop: '0.08rem' }}>
+                                    <strong style={{ color: COLORS.guinda }}>{tec.resueltos}</strong> {tec.resueltos === 1 ? 'resuelto' : 'resueltos'}
+                                    {tec.enProceso > 0 ? ` · ${tec.enProceso} falta firma` : ''}
+                                    {partesMod.length > 0 ? ` · ${partesMod.join(' · ')}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+                                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: COLORS.textSec }}>
+                                  {tec.participacion}%
+                                </span>
+                                <span style={{
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  color: COLORS.guinda,
+                                  backgroundColor: '#FFFFFF',
+                                  border: `1px solid ${activo ? COLORS.guinda : esLider ? '#DFC8A2' : '#E5E7EB'}`,
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '8px',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  {tec.atendidos} {tec.atendidos === 1 ? 'reporte' : 'reportes'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div style={{ width: '100%', height: '7px', backgroundColor: '#E5E7EB', borderRadius: '4px', overflow: 'hidden', display: 'flex' }}>
+                              {pctBarraResueltos > 0 && (
+                                <div style={{ width: `${pctBarraResueltos}%`, height: '100%', backgroundColor: COLORS.guinda }} />
+                              )}
+                              {pctBarraProceso > 0 && (
+                                <div style={{ width: `${pctBarraProceso}%`, height: '100%', backgroundColor: COLORS.dorado }} />
+                              )}
+                            </div>
+                          </button>
+                        )
+                      })
+                    })()}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', fontSize: '0.73rem', color: COLORS.textSec }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: COLORS.guinda }} /> Resueltos
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '2px', backgroundColor: COLORS.dorado }} /> En proceso (falta firma)
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* FILA 6: ALERTAS DE REZAGO (> 48 HRS) + REINCIDENCIAS DETECTADAS */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.15rem' }}>
 
@@ -1525,7 +1818,7 @@ export default function Estadisticas() {
                       Reportes rezagados (+48 hrs)
                     </h2>
                     <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
-                      Reportes aún abiertos o en proceso que exceden el plazo de 48 horas
+                      Reportes pendientes sin atender que exceden el plazo de 48 horas
                     </p>
                   </div>
                   <span style={{
@@ -1599,16 +1892,28 @@ export default function Estadisticas() {
                 )}
               </div>
 
-              {/* Cruceros con fallas frecuentes */}
+              {/* Cruceros / Equipos con fallas frecuentes (contextual al módulo) */}
               <div style={CARD}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.9rem' }}>
                   <div>
                     <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <Repeat size={16} color={COLORS.doradoOscuro} />
-                      Cruceros con fallas frecuentes
+                      {moduloFiltro === 'oficina'
+                        ? 'Equipos con fallas frecuentes'
+                        : moduloFiltro === 'infraestructura'
+                          ? 'Sedes con fallas frecuentes'
+                          : moduloFiltro === 'semaforo'
+                            ? 'Cruceros con fallas frecuentes'
+                            : 'Cruceros y equipos con fallas frecuentes'}
                     </h2>
                     <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
-                      Cruceros o equipos con 2 o más reportes registrados en el periodo
+                      {moduloFiltro === 'oficina'
+                        ? 'Equipos tecnológicos con 2 o más reportes registrados en el periodo'
+                        : moduloFiltro === 'infraestructura'
+                          ? 'Sedes o instalaciones con 2 o más reportes registrados en el periodo'
+                          : moduloFiltro === 'semaforo'
+                            ? 'Cruceros semafóricos con 2 o más reportes registrados en el periodo'
+                            : 'Cruceros o equipos con 2 o más reportes registrados en el periodo'}
                     </p>
                   </div>
                   <span style={{
@@ -1626,7 +1931,14 @@ export default function Estadisticas() {
 
                 {reincidencias.length === 0 ? (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '1.75rem 1rem', backgroundColor: COLORS.verdeSuave, borderRadius: '8px', color: COLORS.verdeOscuro, fontSize: '0.86rem', fontWeight: 600 }}>
-                    <CheckCircle2 size={17} /> Sin cruceros o equipos con fallas frecuentes en este periodo.
+                    <CheckCircle2 size={17} />{' '}
+                    {moduloFiltro === 'oficina'
+                      ? 'Sin equipos con fallas frecuentes en este periodo.'
+                      : moduloFiltro === 'infraestructura'
+                        ? 'Sin sedes con fallas frecuentes en este periodo.'
+                        : moduloFiltro === 'semaforo'
+                          ? 'Sin cruceros con fallas frecuentes en este periodo.'
+                          : 'Sin cruceros o equipos con fallas frecuentes en este periodo.'}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
@@ -1672,7 +1984,7 @@ export default function Estadisticas() {
             </div>
 
             {/* FILA 7: LISTADO DE REPORTES (MISMO DISEÑO QUE PANELES DE REPORTES) */}
-            <div style={{ backgroundColor: 'white', borderRadius: '16px', border: '1px solid #E5E7EB', boxShadow: '0 4px 15px -3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
+            <div ref={tablaDetalleRef} style={{ backgroundColor: 'white', borderRadius: '16px', border: '1px solid #E5E7EB', boxShadow: '0 4px 15px -3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.85rem', padding: '1.15rem 1.25rem', borderBottom: '1px solid #E5E7EB' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: COLORS.guinda }}>
@@ -1680,17 +1992,59 @@ export default function Estadisticas() {
                   </h2>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
                     Mostrando {reportesFiltrados.length} de {totales.total} reportes
+                    {soloFueraDeTiempo ? ' · Filtrado por fuera de tiempo (+48h)' : ''}
+                    {tecnicoFiltro ? ` · Técnico: ${tecnicoFiltro}` : ''}
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.55rem' }}>
+                  {tecnicoFiltro && (
+                    <button
+                      type="button"
+                      onClick={() => setTecnicoFiltro('')}
+                      style={{
+                        padding: '0.4rem 0.78rem',
+                        borderRadius: '8px',
+                        border: `1px solid ${COLORS.guinda}`,
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        backgroundColor: COLORS.guinda,
+                        color: '#FFFFFF'
+                      }}
+                    >
+                      Técnico: {tecnicoFiltro} ×
+                    </button>
+                  )}
+                  {(kpis.slaFuera > 0 || soloFueraDeTiempo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSoloFueraDeTiempo(prev => !prev)
+                        if (soloFueraDeTiempo) setBusqueda('')
+                      }}
+                      style={{
+                        padding: '0.4rem 0.78rem',
+                        borderRadius: '8px',
+                        border: `1px solid ${soloFueraDeTiempo ? '#DC2626' : '#FCA5A5'}`,
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        backgroundColor: soloFueraDeTiempo ? '#DC2626' : '#FEF2F2',
+                        color: soloFueraDeTiempo ? '#FFFFFF' : '#B91C1C'
+                      }}
+                    >
+                      Fuera de tiempo (+48h): {kpis.slaFuera}
+                    </button>
+                  )}
+
                   <div style={{ position: 'relative' }}>
                     <Search size={14} color={COLORS.textMuted} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
                       type="text"
                       value={busqueda}
                       onChange={e => setBusqueda(e.target.value)}
-                      placeholder="Buscar folio, área, crucero..."
+                      placeholder="Buscar folio, área, técnico..."
                       style={{
                         padding: '0.45rem 0.75rem 0.45rem 1.95rem',
                         borderRadius: '10px',
@@ -1734,7 +2088,7 @@ export default function Estadisticas() {
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '900px', fontSize: '0.9rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1020px', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1.5px solid #E5E7EB' }}>
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Folio</th>
@@ -1743,6 +2097,7 @@ export default function Estadisticas() {
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Área / Sede</th>
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Equipo / Serie</th>
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Categoría</th>
+                      <th style={{ padding: '0.9rem 1rem', textAlign: 'left', fontWeight: '700', color: '#374151' }}>Técnico que atendió</th>
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'center', fontWeight: '700', color: '#374151' }}>Prioridad</th>
                       <th style={{ padding: '0.9rem 1rem', textAlign: 'center', fontWeight: '700', color: '#374151' }}>Estado</th>
                     </tr>
@@ -1750,7 +2105,7 @@ export default function Estadisticas() {
                   <tbody>
                     {reportesFiltrados.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: '#6B7280' }}>
+                        <td colSpan={9} style={{ padding: '3rem', textAlign: 'center', color: '#6B7280' }}>
                           No se encontraron reportes que coincidan con la búsqueda o filtros.
                         </td>
                       </tr>
@@ -1817,7 +2172,18 @@ export default function Estadisticas() {
                               )}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
-                              {r.categoria || '—'}
+                              {r.categoriaDetalle || r.categoria || '—'}
+                            </td>
+                            <td style={{ padding: '0.85rem 1rem' }}>
+                              {r.tecnicoNombre ? (
+                                <span style={{ fontWeight: '600', color: '#1F2937', fontSize: '0.86rem' }}>
+                                  {r.tecnicoNombre}
+                                </span>
+                              ) : (
+                                <span style={{ color: '#9CA3AF', fontStyle: 'italic', fontSize: '0.82rem' }}>
+                                  Sin asignar
+                                </span>
+                              )}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                               <span style={{

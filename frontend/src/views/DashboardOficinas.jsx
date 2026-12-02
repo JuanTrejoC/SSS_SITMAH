@@ -12,6 +12,7 @@ import ModalReemplazoEquipo from '../components/ModalReemplazoEquipo'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
+import { formatearCategoriaOtro } from '../utils/categoriaOtro'
 
 export default function DashboardOficinas() {
   const { user } = useAuth()
@@ -1029,7 +1030,7 @@ export default function DashboardOficinas() {
                           {r.numeroSerie && <div style={{ fontSize: '0.85rem', marginTop: r.equipo ? '0.2rem' : '0' }}><strong style={{ color: '#6B7280' }}>Serie:</strong> {r.numeroSerie}</div>}
                           {!r.equipo && !r.numeroSerie && '—'}
                         </td>
-                        <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>{r.categoria?.nombre || '—'}</td>
+                        <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>{formatearCategoriaOtro(r.categoria?.nombre, r.descripcion)}</td>
                         <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                           <span style={{
                             padding: '0.25rem 0.65rem',
@@ -1049,8 +1050,18 @@ export default function DashboardOficinas() {
                             disabled={r.estado === 'resuelto'}
                             onChange={(e) => {
                               const nuevoEstado = e.target.value;
-                              if (nuevoEstado === 'resuelto') {
-                                setConfirmResuelto({ visible: true, id: r.id });
+                              if (nuevoEstado === 'en_proceso' || nuevoEstado === 'resuelto') {
+                                abrirDetalle(r);
+                                Swal.fire({
+                                  toast: true,
+                                  position: 'top-end',
+                                  icon: 'info',
+                                  title: nuevoEstado === 'en_proceso'
+                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
+                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                  showConfirmButton: false,
+                                  timer: 3500
+                                });
                               } else {
                                 cambiarEstado(r.id, nuevoEstado);
                               }
@@ -1068,7 +1079,7 @@ export default function DashboardOficinas() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso</option>
+                            <option value="en_proceso">En Proceso (Falta firma)</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
                           {r.modificado && (
@@ -1156,7 +1167,7 @@ export default function DashboardOficinas() {
                   {verDetalle.numeroSerie && <span style={{ display: 'block', fontSize: '0.85rem' }}><strong style={{ color: '#6B7280' }}>Serie:</strong> {verDetalle.numeroSerie}</span>}
                   {!verDetalle.equipo && !verDetalle.numeroSerie && '—'}
                 </div>
-                <div><strong>Categoría:</strong> {verDetalle.categoria?.nombre || '—'}</div>
+                <div><strong>Categoría:</strong> {formatearCategoriaOtro(verDetalle.categoria?.nombre, verDetalle.descripcion)}</div>
                 <div><strong>Prioridad:</strong> <span style={{ textTransform: 'capitalize', fontWeight: '700' }}>{verDetalle.prioridad}</span></div>
                 <div>
                   <strong>Estado:</strong> {obtenerNombreEstado(verDetalle.estado)}

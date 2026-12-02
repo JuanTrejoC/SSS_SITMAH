@@ -233,11 +233,17 @@ async function cambiarEstado(req, res) {
     ? (Array.isArray(req.files) ? req.files : Object.values(req.files).flat())
     : (req.file ? [req.file] : []);
 
-  if (estado === 'resuelto') {
+  if (estado === 'resuelto' || estado === 'en_proceso') {
     const tieneEvidenciaPrevia = actual.evidencias && actual.evidencias.length > 0;
     const tieneNuevaEvidencia = files.length > 0;
     if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
-      return fail(res, 'Para cerrar el reporte es obligatorio adjuntar al menos una evidencia fotográfica', 400);
+      return fail(
+        res,
+        estado === 'en_proceso'
+          ? 'Para guardar como En Proceso (pendiente de firma) debes adjuntar al menos una evidencia fotográfica de la atención.'
+          : 'Para cerrar el reporte es obligatorio adjuntar al menos una evidencia fotográfica',
+        400
+      );
     }
   }
 
@@ -263,7 +269,9 @@ async function cambiarEstado(req, res) {
   if (firma_satisfaccion !== undefined) data.firmaSatisfaccion = firma_satisfaccion;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (estado === 'resuelto') {
-    data.fechaResolucion = fecha_resolucion ? new Date(fecha_resolucion) : new Date();
+    data.fechaResolucion = fecha_resolucion ? new Date(fecha_resolucion) : (actual.fechaResolucion || new Date());
+  } else if (estado === 'en_proceso' && fecha_resolucion) {
+    data.fechaResolucion = new Date(fecha_resolucion);
   }
 
   const reporte = await prisma.reporteOficina.update({

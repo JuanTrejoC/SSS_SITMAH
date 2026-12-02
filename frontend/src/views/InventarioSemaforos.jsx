@@ -801,11 +801,11 @@ const normalizarPostesDetalle = (postesRaw, fallbackItem = null) => {
       const coordenadasFinal = rawCoord || coordStr
       const tapaVal = cleanVal(p.tapaRegistro || p.estadoTapaRegistro) || 'Buena'
 
-        const cabezalesGrupos = tipoPoste === 'peatonal' ? [] : normalizarCabezalesDetalle(p.cabezalesGrupos || p.cabezalesDetalle || DEFAULT_CABEZALES_DETALLE)
-        const modelosCabUnicos = [...new Set(cabezalesGrupos.map(g => g.modelo).filter(Boolean))]
-        const cabezalModeloConsolidado = tipoPoste === 'peatonal' ? '' : (modelosCabUnicos.join(', ') || p.cabezalModelo || 'LV-1')
+      const cabezalesGrupos = tipoPoste === 'peatonal' ? [] : normalizarCabezalesDetalle(p.cabezalesGrupos || p.cabezalesDetalle || DEFAULT_CABEZALES_DETALLE)
+      const modelosCabUnicos = [...new Set(cabezalesGrupos.map(g => g.modelo).filter(Boolean))]
+      const cabezalModeloConsolidado = tipoPoste === 'peatonal' ? '' : (modelosCabUnicos.join(', ') || p.cabezalModelo || 'LV-1')
 
-        return {
+      return {
         uid,
         id: p.id || idx + 1,
         guardadoEnServidor: p.guardadoEnServidor !== undefined ? Boolean(p.guardadoEnServidor) : true,
@@ -2724,7 +2724,7 @@ export default function InventarioSemaforos() {
         try {
           const jsonErr = await res.json()
           if (jsonErr && jsonErr.error) msg = jsonErr.error
-        } catch (_) {}
+        } catch (_) { }
         throw new Error(msg)
       }
 
@@ -4214,7 +4214,7 @@ export default function InventarioSemaforos() {
       if (finalizado) return
       finalizado = true
       if (watchId !== null) {
-        try { navigator.geolocation.clearWatch(watchId) } catch (e) {}
+        try { navigator.geolocation.clearWatch(watchId) } catch (e) { }
       }
       if (timer !== null) clearTimeout(timer)
       if (onFin) onFin()
@@ -4255,7 +4255,7 @@ export default function InventarioSemaforos() {
       }
       finalizado = true
       if (watchId !== null) {
-        try { navigator.geolocation.clearWatch(watchId) } catch (e) {}
+        try { navigator.geolocation.clearWatch(watchId) } catch (e) { }
       }
       if (timer !== null) clearTimeout(timer)
       if (onFin) onFin()
@@ -10238,7 +10238,7 @@ export default function InventarioSemaforos() {
                                       </div>
                                     </div>
                                   ))}
-           
+
                                   {!modoVisualizacion && (
                                     <button
                                       type="button"

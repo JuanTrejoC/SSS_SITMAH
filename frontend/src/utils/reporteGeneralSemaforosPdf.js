@@ -741,21 +741,14 @@ export const generarReporteGeneralSemaforosPDF = async ({
     })
   })
 
-  // Calcular cruce contra stock para cada concepto demandado
+  // Requerimiento total sin descontar existencias de almacén (stock fijo en 0)
   const planAtencionRows = Object.values(demandaMateriales)
     .map((item) => {
-      const enStock = item.esObra ? 0 : stock.obtenerPorConcepto(item.concepto)
-      const cambioStock = Math.min(item.requeridas, enStock)
-      const necesitaCompra = Math.max(0, item.requeridas - enStock)
-      let dictamen = 'Cambio (en stock)'
-      let estadoTag = 'stock'
-      if (necesitaCompra > 0 && cambioStock > 0) {
-        dictamen = `Parcial (comprar ${necesitaCompra})`
-        estadoTag = 'parcial'
-      } else if (necesitaCompra > 0) {
-        dictamen = item.esObra ? 'Necesita compra / obra' : 'Necesita compra'
-        estadoTag = 'compra'
-      }
+      const enStock = 0
+      const cambioStock = 0
+      const necesitaCompra = item.requeridas
+      const dictamen = item.esObra ? 'Necesita compra / obra' : 'Necesita compra'
+      const estadoTag = 'compra'
       return {
         ...item,
         enStock,
@@ -814,7 +807,7 @@ export const generarReporteGeneralSemaforosPDF = async ({
     { label: 'POSTES TOTALES', valor: String(totalPostes), sub: `${totalPostesVehiculares} vehic. · ${totalPostesPeatonales} peat.`, color: VINO },
     { label: 'CABEZALES', valor: String(totalCabezales), sub: `${totalCabezales3L} de 3L · ${totalCabezales4L} de 4L${totalPantallas > 0 ? ` · ${totalPantallas} pant.` : ''}`, color: VINO },
     { label: 'LEDS INSTALADOS', valor: String(totalLedsInstalados), sub: `${pctOperativoLeds}% funcionando`, color: VINO, subColor: colorSubLeds },
-    { label: 'FALLAS ACTIVAS', valor: String(totalFallasMateriales), sub: `${totalCambioStock} en stock · ${totalNecesitaCompra} compra`, color: totalNecesitaCompra > 0 ? [220, 38, 38] : [22, 163, 74] }
+    { label: 'FALLAS ACTIVAS', valor: String(totalFallasMateriales), sub: totalMantenimientoInterno > 0 ? `${totalNecesitaCompra} compra · ${totalMantenimientoInterno} interno` : `${totalNecesitaCompra} por adquirir`, color: totalNecesitaCompra > 0 ? [220, 38, 38] : [22, 163, 74] }
   ]
 
   const gap = 2.5
@@ -1044,28 +1037,26 @@ export const generarReporteGeneralSemaforosPDF = async ({
   }
 
   // ========================================================
-  // SECCIÓN IV. PLAN DE ATENCIÓN: CAMBIO (STOCK) VS. NECESITA COMPRA
+  // SECCIÓN IV. DIAGNÓSTICO DE ATENCIÓN: COMPRA / OBRA VS. MANTENIMIENTO INTERNO
   // ========================================================
   y = asegurarEspacio(doc, y, 42)
-  y = dibujarBarraSeccion(doc, y, 'IV. DIAGNÓSTICO DE ATENCIÓN: CAMBIO (STOCK) VS. NECESITA COMPRA', 'Clasificación técnica')
+  y = dibujarBarraSeccion(doc, y, 'IV. DIAGNÓSTICO DE ATENCIÓN: COMPRA / OBRA VS. MANTENIMIENTO INTERNO', 'Clasificación técnica')
 
-  // Resumen técnico sobrio en formato tabla institucional (sin tarjetas pastel)
+  // Resumen técnico sobrio en 2 columnas
   autoTable(doc, {
     startY: y,
     margin: { top: 11, bottom: 14, left: 14, right: 14 },
-    head: [['Cambio en Stock (Sin compra)', 'Necesita Compra / Obra', 'Mantenimiento Interno (Sin refacción)']],
+    head: [['Requiere Compra / Obra (Con inversión)', 'Mantenimiento Interno (Sin gasto de refacción)']],
     body: [[
-        `${totalCambioStock} ${totalCambioStock === 1 ? 'pieza cubierta' : 'piezas cubiertas'} con almacén`,
       `${totalNecesitaCompra} ${totalNecesitaCompra === 1 ? 'pieza / trabajo' : 'piezas / trabajos'} por adquirir`,
       `${totalMantenimientoInterno} ${totalMantenimientoInterno === 1 ? 'acción' : 'acciones'} de mano de obra`
     ]],
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.3, halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.25 },
-    headStyles: { fillColor: [248, 250, 252], textColor: VINO, fontSize: 7.4, fontStyle: 'bold', halign: 'center' },
+    styles: { fontSize: 8.1, cellPadding: 2.3, halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.25 },
+    headStyles: { fillColor: [248, 250, 252], textColor: VINO, fontSize: 7.5, fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { textColor: [6, 95, 70] },
-      1: { textColor: totalNecesitaCompra > 0 ? [185, 28, 28] : [6, 95, 70] },
-      2: { textColor: GRIS_TEXTO }
+      0: { textColor: totalNecesitaCompra > 0 ? [185, 28, 28] : [6, 95, 70] },
+      1: { textColor: [30, 64, 175] }
     }
   })
 
@@ -1075,28 +1066,24 @@ export const generarReporteGeneralSemaforosPDF = async ({
     autoTable(doc, {
       startY: y,
       margin: { top: 11, bottom: 14, left: 14, right: 14 },
-      head: [['Concepto / Refacción', 'Fallas', 'En Stock', 'Cambio (Stock)', 'Necesita Compra', 'Dictamen']],
+      head: [['Concepto / Refacción', 'Cantidad Requerida', 'En Stock', 'Dictamen']],
       body: [
         ...planAtencionRows.map((r) => [
           r.concepto,
           r.requeridas,
-          r.esObra ? '—' : r.enStock,
-          r.cambioStock,
-          r.necesitaCompra,
+          0,
           r.dictamen
         ]),
-        ['TOTAL GENERAL', totalFallasMateriales, '—', totalCambioStock, totalNecesitaCompra, totalNecesitaCompra > 0 ? `${totalNecesitaCompra} por adquirir` : 'Cubierto al 100%']
+        ['TOTAL GENERAL', totalFallasMateriales, 0, totalNecesitaCompra > 0 ? `${totalNecesitaCompra} por adquirir` : 'Sin pendientes']
       ],
       theme: 'grid',
-      styles: { fontSize: 7.7, cellPadding: 2.1, textColor: GRIS_TEXTO, lineColor: [226, 232, 240], lineWidth: 0.2 },
+      styles: { fontSize: 7.8, cellPadding: 2.1, textColor: GRIS_TEXTO, lineColor: [226, 232, 240], lineWidth: 0.2 },
       headStyles: { fillColor: [241, 245, 249], textColor: VINO, fontStyle: 'bold', halign: 'center' },
       columnStyles: {
-        0: { fontStyle: 'bold', textColor: [15, 23, 42] },
-        1: { halign: 'center', fontStyle: 'bold' },
-        2: { halign: 'center' },
-        3: { halign: 'center', fontStyle: 'bold', textColor: [21, 128, 61] },
-        4: { halign: 'center', fontStyle: 'bold' },
-        5: { halign: 'center', fontStyle: 'bold' }
+        0: { fontStyle: 'bold', textColor: [15, 23, 42], cellWidth: 84 },
+        1: { halign: 'center', fontStyle: 'bold', textColor: [185, 28, 28], cellWidth: 34 },
+        2: { halign: 'center', cellWidth: 24 },
+        3: { halign: 'center', fontStyle: 'bold', cellWidth: 46 }
       },
       didParseCell: (data) => {
         if (data.section === 'body' && data.row.index === planAtencionRows.length) {
@@ -1105,23 +1092,9 @@ export const generarReporteGeneralSemaforosPDF = async ({
           data.cell.styles.textColor = VINO
           return
         }
-        if (data.section === 'body' && data.row.index < planAtencionRows.length) {
-          const row = planAtencionRows[data.row.index]
-          if (data.column.index === 4) {
-            data.cell.styles.textColor = row.necesitaCompra > 0 ? [185, 28, 28] : [100, 116, 139]
-          }
-          if (data.column.index === 5) {
-            if (row.estadoTag === 'stock') {
-              data.cell.styles.fillColor = [236, 253, 245]
-              data.cell.styles.textColor = [6, 95, 70]
-            } else if (row.estadoTag === 'parcial') {
-              data.cell.styles.fillColor = [254, 249, 195]
-              data.cell.styles.textColor = [146, 64, 14]
-            } else {
-              data.cell.styles.fillColor = [254, 242, 242]
-              data.cell.styles.textColor = [185, 28, 28]
-            }
-          }
+        if (data.section === 'body' && data.row.index < planAtencionRows.length && data.column.index === 3) {
+          data.cell.styles.fillColor = [254, 242, 242]
+          data.cell.styles.textColor = [185, 28, 28]
         }
       }
     })
