@@ -88,27 +88,82 @@ function construirRangoFechas(filtroTiempo, opciones = {}) {
   return { actual: null, anterior: null, etiquetaAnterior: null };
 }
 
+const MX_OFFSET_MS = 6 * 3600000; // Hora fija Centro de México / Hidalgo (UTC-6)
+const DAY_MS = 86400000;
+const HORA_MS = 3600000;
+const JORNADA_INICIO_H = 9;  // 09:00 AM
+const JORNADA_FIN_H = 17;    // 05:00 PM (8 horas hábiles/día)
+const SLA_TECNOLOGICOS_HRS = 16; // 2 días laborales (2 x 8h)
+const SLA_CORRIDO_HRS = 48;
+
+function calcularMsHabilesOficina(inicio, fin) {
+  const iniMs = new Date(inicio).getTime();
+  const finMs = new Date(fin).getTime();
+  if (isNaN(iniMs) || isNaN(finMs) || finMs <= iniMs) return 0;
+
+  const iniLocal = iniMs - MX_OFFSET_MS;
+  const finLocal = finMs - MX_OFFSET_MS;
+
+  const dIni = new Date(iniLocal);
+  const dFin = new Date(finLocal);
+  const startDay = Date.UTC(dIni.getUTCFullYear(), dIni.getUTCMonth(), dIni.getUTCDate());
+  const endDay = Date.UTC(dFin.getUTCFullYear(), dFin.getUTCMonth(), dFin.getUTCDate());
+
+  let totalMs = 0;
+  for (let dia = startDay; dia <= endDay; dia += DAY_MS) {
+    const dow = new Date(dia).getUTCDay();
+    if (dow === 0 || dow === 6) continue; // Excluir domingo (0) y sábado (6)
+    const ventanaIni = dia + JORNADA_INICIO_H * HORA_MS;
+    const ventanaFin = dia + JORNADA_FIN_H * HORA_MS;
+    const desde = Math.max(iniLocal, ventanaIni);
+    const hasta = Math.min(finLocal, ventanaFin);
+    if (hasta > desde) {
+      totalMs += hasta - desde;
+    }
+  }
+  return totalMs;
+}
+
+function calcularDuracionMs(inicio, fin, esTecnologico) {
+  if (esTecnologico) {
+    return calcularMsHabilesOficina(inicio, fin);
+  }
+  const iniMs = new Date(inicio).getTime();
+  const finMs = new Date(fin).getTime();
+  if (isNaN(iniMs) || isNaN(finMs) || finMs <= iniMs) return 0;
+  return finMs - iniMs;
+}
+
+function calcularMediana(valores) {
+  if (!Array.isArray(valores) || valores.length === 0) return 0;
+  const sorted = [...valores].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 function calcularMetricasBase(lista) {
   const total = lista.length;
   const resueltos = lista.filter(r => r.estado === 'resuelto').length;
   const tasa = total > 0 ? Math.round((resueltos / total) * 1000) / 10 : 0;
 
-  let sumaResMs = 0;
-  let conteoRes = 0;
+  const duracionesResMs = [];
   let conFirma = 0;
 
   lista.forEach(r => {
     if (r.estado === 'resuelto') {
       if (r.tieneFirma) conFirma++;
       if (r.fechaResolucion) {
-        const diff = Math.max(0, new Date(r.fechaResolucion).getTime() - new Date(r.fecha).getTime());
-        sumaResMs += diff;
-        conteoRes++;
+        const diff = calcularDuracionMs(r.fecha, r.fechaResolucion, Boolean(r.esTecnologico));
+        duracionesResMs.push(diff);
       }
     }
   });
 
-  const mttrHoras = conteoRes > 0 ? Math.round((sumaResMs / conteoRes / 3600000) * 10) / 10 : 0;
+  const mttrHoras = duracionesResMs.length > 0
+    ? Math.round((calcularMediana(duracionesResMs) / HORA_MS) * 10) / 10
+    : 0;
   const pctFirma = resueltos > 0 ? Math.round((conFirma / resueltos) * 100) : 0;
 
   return { total, resueltos, tasa, mttrHoras, pctFirma };
@@ -320,10 +375,12 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     ? Math.round((resueltosActivo / totalActivo) * 1000) / 10
     : 0;
 
-  // MTTR y Cumplimiento de tiempo de respuesta (48 hrs)
-  const SLA_MS = 48 * 3600000;
-  let sumaResolucionMs = 0;
-  let conteoConResolucion = 0;
+  // Tiempo de resolución (Mediana) y Cumplimiento de tiempo:
+  // - Tecnológicos (Oficina): horas hábiles L-V 09:00-17:00, meta <= 16 hrs hábiles (2 días laborales)
+  // - Semáforos e Infraestructura: horas corridas 24/7, meta <= 48 hrs
+  const SLA_TEC_MS = SLA_TECNOLOGICOS_HRS * HORA_MS;
+  const SLA_CORRIDO_MS = SLA_CORRIDO_HRS * HORA_MS;
+  const duracionesResolucionMs = [];
   let slaDentro = 0;
   let slaFuera = 0;
   let resueltosConFirma = 0;
@@ -332,18 +389,19 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   reportesActivos.forEach(r => {
     r.tiempoResolucionHoras = null;
     r.fueraDeTiempo = false;
+    const esTec = r.tipo === 'Oficina';
+    const limiteSlaMs = esTec ? SLA_TEC_MS : SLA_CORRIDO_MS;
     if (r.estado === 'resuelto') {
       if (r.tieneFirma) resueltosConFirma++;
       const fechaCierre = r.fechaResolucion || r.updatedAt;
       if (fechaCierre) {
-        const diff = Math.max(0, new Date(fechaCierre).getTime() - new Date(r.fecha).getTime());
-        const horas = Math.round((diff / 3600000) * 10) / 10;
+        const diff = calcularDuracionMs(r.fecha, fechaCierre, esTec);
+        const horas = Math.round((diff / HORA_MS) * 10) / 10;
         r.tiempoResolucionHoras = horas;
         if (r.fechaResolucion) {
-          sumaResolucionMs += diff;
-          conteoConResolucion++;
+          duracionesResolucionMs.push(diff);
         }
-        if (diff <= SLA_MS) {
+        if (diff <= limiteSlaMs) {
           slaDentro++;
         } else {
           slaFuera++;
@@ -356,6 +414,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
             ubicacion: r.tipo === 'Semáforo' ? (r.crucero || '—') : `${r.area || '—'} / ${r.sede || '—'}`,
             categoria: r.categoria || '—',
             horas,
+            esHabil: esTec,
             fecha: r.fecha,
             fechaResolucion: fechaCierre
           });
@@ -366,8 +425,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
 
   fueraDeTiempoLista.sort((a, b) => b.horas - a.horas);
 
-  const tiempoPromedioHoras = conteoConResolucion > 0
-    ? Math.round((sumaResolucionMs / conteoConResolucion / 3600000) * 10) / 10
+  const tiempoPromedioHoras = duracionesResolucionMs.length > 0
+    ? Math.round((calcularMediana(duracionesResolucionMs) / HORA_MS) * 10) / 10
     : 0;
 
   const totalEvaluadosSla = slaDentro + slaFuera;
@@ -375,9 +434,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     ? Math.round((slaDentro / totalEvaluadosSla) * 1000) / 10
     : 0;
 
-  // Primera Respuesta coherente (siempre <= tiempo de resolución)
-  // Usa el primer cambio real en HistorialReporte para reportes resueltos o en atención,
-  // evitando distorsiones por updatedAt de tickets rezagados sin historial.
+  // Primera Respuesta (Mediana, coherente con horas hábiles en Tecnológicos y 24/7 en Semáforos/Infra)
   const primerEventoMap = new Map();
   historialList.forEach(h => {
     const key = `${h.tipoReporte}-${h.reporteId}`;
@@ -386,35 +443,30 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     }
   });
 
-  let sumaPrimeraRespMs = 0;
-  let conteoPrimeraResp = 0;
+  const duracionesPrimeraRespMs = [];
 
   reportesActivos.forEach(r => {
     if (r.estado === 'abierto') return;
+    const esTec = r.tipo === 'Oficina';
     const tipoKey = r.tipo === 'Semáforo' ? 'semaforo' : 'oficina';
     const key = `${tipoKey}-${r.id}`;
-    const creadoMs = new Date(r.fecha).getTime();
     const primeraFecha = primerEventoMap.get(key);
 
     if (primeraFecha) {
-      let diff = Math.max(0, new Date(primeraFecha).getTime() - creadoMs);
-      // Si el reporte ya fue resuelto, la primera respuesta nunca puede superar su tiempo de resolución
+      let diff = calcularDuracionMs(r.fecha, primeraFecha, esTec);
       if (r.fechaResolucion) {
-        const resDiff = Math.max(0, new Date(r.fechaResolucion).getTime() - creadoMs);
+        const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
         diff = Math.min(diff, resDiff);
       }
-      // Si el reporte sigue en proceso y el historial tiene un salto mayor al MTTR por carga histórica, solo sumar si tiene timestamp válido
-      sumaPrimeraRespMs += diff;
-      conteoPrimeraResp++;
+      duracionesPrimeraRespMs.push(diff);
     } else if (r.estado === 'resuelto' && r.fechaResolucion) {
-      const resDiff = Math.max(0, new Date(r.fechaResolucion).getTime() - creadoMs);
-      sumaPrimeraRespMs += resDiff;
-      conteoPrimeraResp++;
+      const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
+      duracionesPrimeraRespMs.push(resDiff);
     }
   });
 
-  let primeraRespuestaMin = conteoPrimeraResp > 0
-    ? Math.round(sumaPrimeraRespMs / conteoPrimeraResp / 60000)
+  let primeraRespuestaMin = duracionesPrimeraRespMs.length > 0
+    ? Math.round(calcularMediana(duracionesPrimeraRespMs) / 60000)
     : 0;
 
   // Garantizar coherencia visual/matemática cuando ambos existen
@@ -429,19 +481,22 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
       estado: r.estado,
       fecha: r.createdAt,
       fechaResolucion: r.fechaResolucion,
-      tieneFirma: Boolean(r.firmaSatisfaccion)
+      tieneFirma: Boolean(r.firmaSatisfaccion),
+      esTecnologico: true
     }));
     const prevInfra = prevOficinaList.filter(r => esReporteInfraestructura(r)).map(r => ({
       estado: r.estado,
       fecha: r.createdAt,
       fechaResolucion: r.fechaResolucion,
-      tieneFirma: Boolean(r.firmaSatisfaccion)
+      tieneFirma: Boolean(r.firmaSatisfaccion),
+      esTecnologico: false
     }));
     const prevSem = prevSemaforoList.map(r => ({
       estado: r.estado,
       fecha: r.createdAt,
       fechaResolucion: r.fechaResolucion,
-      tieneFirma: Boolean(r.firmaSatisfaccion)
+      tieneFirma: Boolean(r.firmaSatisfaccion),
+      esTecnologico: false
     }));
 
     const prevActivos = moduloNormalizado === 'oficina'
@@ -472,11 +527,15 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     };
   }
 
-  // Alertas de reportes rezagados (> 48 hrs pendientes sin atender; 'en_proceso' ya fue atendido y solo espera firma)
+  // Alertas de reportes rezagados pendientes sin atender ('en_proceso' ya fue atendido y solo espera firma)
+  // Tecnológicos: > 16 hrs hábiles (2 días laborales); Semáforos/Infraestructura: > 48 hrs corridas
   const rezagadosLista = reportesActivos
     .filter(r => r.estado === 'abierto')
     .map(r => {
-      const horasAbierto = Math.max(0, Math.round((ahora.getTime() - new Date(r.fecha).getTime()) / 3600000));
+      const esTec = r.tipo === 'Oficina';
+      const diffMs = calcularDuracionMs(r.fecha, ahora, esTec);
+      const horasAbierto = Math.max(0, Math.round(diffMs / HORA_MS));
+      const limiteHoras = esTec ? SLA_TECNOLOGICOS_HRS : SLA_CORRIDO_HRS;
       return {
         id: r.id,
         folio: r.folio,
@@ -486,11 +545,13 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
         categoria: r.categoria,
         prioridad: r.prioridad,
         estado: r.estado,
+        esHabil: esTec,
+        limiteHoras,
         horasAbierto,
-        diasAbierto: Math.floor(horasAbierto / 24)
+        diasAbierto: esTec ? Math.floor(horasAbierto / 8) : Math.floor(horasAbierto / 24)
       };
     })
-    .filter(r => r.horasAbierto > 48)
+    .filter(r => r.horasAbierto > r.limiteHoras)
     .sort((a, b) => b.horasAbierto - a.horasAbierto);
 
   // Indicador de Reincidencias (equipos o cruceros con >= 2 reportes)
@@ -797,6 +858,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
       cumplimientoSla,
       slaDentro,
       slaFuera,
+      slaMetaHoras: moduloNormalizado === 'oficina' ? SLA_TECNOLOGICOS_HRS : SLA_CORRIDO_HRS,
+      slaEsHabil: moduloNormalizado === 'oficina',
       resueltosConFirma,
       porcentajeFirma: resueltosActivo > 0 ? Math.round((resueltosConFirma / resueltosActivo) * 100) : 0,
       refaccionesUtilizadas,

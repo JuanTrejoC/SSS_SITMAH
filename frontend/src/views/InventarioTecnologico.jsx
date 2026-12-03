@@ -1102,15 +1102,21 @@ export default function InventarioTecnologico() {
         ...item,
         nombreResguardante: resguardante.trim(),
         cargo: cargo || '',
-        direccion: direccion || 'Operación SITRAC-H',
+        direccion: direccion || 'Dirección de Logística e Ingeniería',
+        area: item.areaUbicacion || direccion || '',
+        ubicacionFisica: item.areaUbicacion || direccion || '',
+        numeroInventario: item.numeroInventario || 'S/N',
         tipoInventario: 'tecnologico',
         descripcionPdf: `${tituloBien}\n\n${lineasDetalle.join('\n')}`,
         numeroSeriePdf: item.numeroSerie || 'S/S',
         fechaPrestamo: new Date()
       };
 
-      await generarResguardoDocx(resguardoPayload);
-      await registrarResguardo(user?.token, { ...resguardoPayload, itemId: item.id });
+      const resguardoCreado = await registrarResguardo(user?.token, { ...resguardoPayload, itemId: item.id });
+      await generarResguardoDocx({
+        ...resguardoPayload,
+        numeroResguardo: resguardoCreado?.id ? String(resguardoCreado.id).padStart(4, '0') : '0000'
+      });
       cerrarModalWord();
       Swal.fire({
         icon: 'success',

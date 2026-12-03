@@ -353,7 +353,16 @@ function DiagramaFlujo({ flujo, total }) {
 /**
  * Medidor semicircular de cumplimiento de tiempo de respuesta (<= 48 horas)
  */
-function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], soloFueraActivo = false, onVerFueraDeTiempo }) {
+function MedidorSLA({
+  porcentaje = 0,
+  dentro = 0,
+  fuera = 0,
+  metaHoras = 48,
+  esHabil = false,
+  fueraLista = [],
+  soloFueraActivo = false,
+  onVerFueraDeTiempo
+}) {
   const clamped = Math.max(0, Math.min(100, porcentaje))
   const r = 70
   const cx = 100
@@ -366,6 +375,8 @@ function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], so
   const ny = cy + 52 * Math.sin(angleRad)
 
   const colorNivel = clamped >= 85 ? COLORS.verdeOscuro : clamped >= 60 ? COLORS.doradoOscuro : COLORS.rojo
+  const etiquetaMetaCorta = esHabil ? `${metaHoras}h háb.` : `${metaHoras}h`
+  const etiquetaMetaLarga = esHabil ? `${metaHoras} horas hábiles (L–V 9am–5pm)` : `${metaHoras} horas`
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -395,13 +406,13 @@ function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], so
       <div style={{ textAlign: 'center', marginTop: '-0.2rem' }}>
         <div style={{ fontSize: '1.85rem', fontWeight: 700, color: colorNivel, lineHeight: 1.1 }}>{clamped}%</div>
         <div style={{ fontSize: '0.78rem', color: COLORS.textMuted, marginTop: '0.2rem' }}>
-          Atendidos en menos de 48 horas
+          Atendidos en menos de {etiquetaMetaLarga}
         </div>
       </div>
 
       <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', width: '100%', maxWidth: '340px' }}>
         <div style={{ flex: 1, backgroundColor: COLORS.verdeSuave, border: '1px solid #BBF7D0', borderRadius: '8px', padding: '0.5rem', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.verdeOscuro }}>En tiempo (≤ 48h)</div>
+          <div style={{ fontSize: '0.7rem', fontWeight: 600, color: COLORS.verdeOscuro }}>En tiempo (≤ {etiquetaMetaCorta})</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: COLORS.verdeOscuro }}>{dentro}</div>
         </div>
         <button
@@ -445,7 +456,7 @@ function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], so
           }}
         >
           <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
-            {fueraLista.length === 1 ? 'Reporte fuera de tiempo (+48h):' : `Reportes fuera de tiempo (+48h):`}
+            {fueraLista.length === 1 ? `Reporte fuera de tiempo (+${etiquetaMetaCorta}):` : `Reportes fuera de tiempo (+${etiquetaMetaCorta}):`}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
             {fueraLista.slice(0, 4).map((item) => (
@@ -464,7 +475,7 @@ function MedidorSLA({ porcentaje = 0, dentro = 0, fuera = 0, fueraLista = [], so
                   cursor: 'pointer'
                 }}
               >
-                {item.folio} · {item.horas} hrs
+                {item.folio} · {item.horas} {item.esHabil ? 'hrs háb.' : 'hrs'}
               </button>
             ))}
             {fueraLista.length > 4 && (
@@ -656,11 +667,17 @@ export default function Estadisticas() {
     cumplimientoSla: 0,
     slaDentro: 0,
     slaFuera: 0,
+    slaMetaHoras: moduloFiltro === 'oficina' ? 16 : 48,
+    slaEsHabil: moduloFiltro === 'oficina',
     resueltosConFirma: 0,
     porcentajeFirma: 0,
     refaccionesUtilizadas: 0,
     reemplazosEquipo: 0
   }
+  const slaEsHabil = Boolean(kpis.slaEsHabil ?? (moduloFiltro === 'oficina'))
+  const slaMetaHoras = Number(kpis.slaMetaHoras) || (slaEsHabil ? 16 : 48)
+  const etiquetaSlaCorta = slaEsHabil ? `${slaMetaHoras}h háb.` : `${slaMetaHoras}h`
+  const etiquetaSlaLarga = slaEsHabil ? `${slaMetaHoras} hrs hábiles` : `${slaMetaHoras} hrs`
   const oficina = stats?.oficina || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
   const semaforo = stats?.semaforo || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
   const infraestructura = stats?.infraestructura || { total: 0, abierto: 0, en_proceso: 0, resuelto: 0 }
@@ -675,7 +692,7 @@ export default function Estadisticas() {
   const primeraRespFmt = formatearTiempoRespuesta(kpis.primeraRespuestaMin)
 
   const fueraDeTiempoLista = useMemo(() => {
-    if (Array.isArray(stats?.fueraDeTiempoLista) && stats.fueraDeTiempoLista.length > 0) {
+    if (Array.isArray(stats?.fueraDeTiempoLista)) {
       return stats.fueraDeTiempoLista
     }
     const SLA_48H_MS = 48 * 3600000
@@ -1156,20 +1173,20 @@ export default function Estadisticas() {
                 </div>
               </div>
 
-              {/* Tiempo promedio de resolución */}
+              {/* Tiempo de resolución (Mediana) */}
               <div style={CARD}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
                   <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
-                    Tiempo promedio de resolución
+                    Tiempo de resolución
                   </span>
                   <Clock size={16} color={COLORS.guinda} />
                 </div>
                 <div style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
-                  {kpis.mttrHoras} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>hrs</span>
+                  {kpis.mttrHoras} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{slaEsHabil ? 'hrs háb.' : 'hrs'}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
-                  <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= 48 ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
-                    {kpis.mttrHoras <= 48 ? 'Dentro de meta (≤ 48 hrs)' : 'Por encima de 48 hrs'}
+                  <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= slaMetaHoras ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
+                    {kpis.mttrHoras <= slaMetaHoras ? `Dentro de meta (≤ ${etiquetaSlaLarga})` : `Por encima de ${etiquetaSlaLarga}`}
                   </span>
                   {comparativa.tieneComparativa && (
                     <DeltaBadge
@@ -1182,7 +1199,7 @@ export default function Estadisticas() {
                 </div>
               </div>
 
-              {/* Primera respuesta */}
+              {/* Primera respuesta (Mediana) */}
               <div style={CARD}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
                   <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
@@ -1195,7 +1212,7 @@ export default function Estadisticas() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                   <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
-                    Desde registro hasta atención inicial
+                    {slaEsHabil ? 'Horario hábil L–V (9:00–17:00)' : 'Desde registro hasta atención inicial'}
                   </span>
                   {comparativa.tieneComparativa && (
                     <DeltaBadge
@@ -1318,16 +1335,22 @@ export default function Estadisticas() {
               <div style={CARD}>
                 <div style={{ marginBottom: '0.6rem' }}>
                   <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda }}>
-                    Cumplimiento de tiempo de respuesta (48 hrs)
+                    Cumplimiento de tiempo de respuesta ({etiquetaSlaLarga})
                   </h2>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
-                    Porcentaje de incidencias resueltas dentro del plazo establecido
+                    {slaEsHabil
+                      ? 'Porcentaje resuelto en máx. 16 hrs hábiles (2 días laborales, L–V 9am–5pm)'
+                      : moduloFiltro === 'todos'
+                        ? 'Porcentaje resuelto en meta (16 hrs hábiles Tecnológicos · 48 hrs Semáforos/Infra.)'
+                        : 'Porcentaje de incidencias resueltas dentro del plazo establecido'}
                   </p>
                 </div>
                 <MedidorSLA
                   porcentaje={kpis.cumplimientoSla}
                   dentro={kpis.slaDentro}
                   fuera={kpis.slaFuera}
+                  metaHoras={slaMetaHoras}
+                  esHabil={slaEsHabil}
                   fueraLista={fueraDeTiempoLista}
                   soloFueraActivo={soloFueraDeTiempo}
                   onVerFueraDeTiempo={verReportesFueraDeTiempo}
@@ -1815,10 +1838,12 @@ export default function Estadisticas() {
                   <div>
                     <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: COLORS.guinda, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <AlertTriangle size={16} color={rezagados.total > 0 ? COLORS.rojo : COLORS.verdeOscuro} />
-                      Reportes rezagados (+48 hrs)
+                      Reportes rezagados (+{etiquetaSlaLarga})
                     </h2>
                     <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
-                      Reportes pendientes sin atender que exceden el plazo de 48 horas
+                      {slaEsHabil
+                        ? 'Reportes pendientes sin atender que exceden 16 horas hábiles (2 días laborales)'
+                        : 'Reportes pendientes sin atender que exceden el plazo establecido'}
                     </p>
                   </div>
                   <span style={{
@@ -1836,7 +1861,7 @@ export default function Estadisticas() {
 
                 {rezagados.lista.length === 0 ? (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '1.75rem 1rem', backgroundColor: COLORS.verdeSuave, borderRadius: '8px', color: COLORS.verdeOscuro, fontSize: '0.86rem', fontWeight: 600 }}>
-                    <CheckCircle2 size={17} /> Sin reportes rezagados mayores a 48 horas.
+                    <CheckCircle2 size={17} /> Sin reportes rezagados mayores a {etiquetaSlaLarga}.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
@@ -1992,7 +2017,7 @@ export default function Estadisticas() {
                   </h2>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
                     Mostrando {reportesFiltrados.length} de {totales.total} reportes
-                    {soloFueraDeTiempo ? ' · Filtrado por fuera de tiempo (+48h)' : ''}
+                    {soloFueraDeTiempo ? ` · Filtrado por fuera de tiempo (+${etiquetaSlaCorta})` : ''}
                     {tecnicoFiltro ? ` · Técnico: ${tecnicoFiltro}` : ''}
                   </p>
                 </div>
@@ -2034,7 +2059,7 @@ export default function Estadisticas() {
                         color: soloFueraDeTiempo ? '#FFFFFF' : '#B91C1C'
                       }}
                     >
-                      Fuera de tiempo (+48h): {kpis.slaFuera}
+                      Fuera de tiempo (+{etiquetaSlaCorta}): {kpis.slaFuera}
                     </button>
                   )}
 

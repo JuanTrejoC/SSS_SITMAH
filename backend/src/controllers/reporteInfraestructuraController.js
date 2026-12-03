@@ -13,6 +13,7 @@ const {
   parsePagination,
 } = require('../utils/filters');
 const { exportarReportesInfraestructura } = require('../services/excelService');
+const { parsearFechaMexico } = require('../utils/fechaUtils');
 
 const crearSchema = z.object({
   solicitante: z.string().min(1),
@@ -269,9 +270,10 @@ async function cambiarEstado(req, res) {
   if (firma_satisfaccion !== undefined) data.firmaSatisfaccion = firma_satisfaccion;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (estado === 'resuelto') {
-    data.fechaResolucion = fecha_resolucion ? new Date(fecha_resolucion) : (actual.fechaResolucion || new Date());
+    data.fechaResolucion = parsearFechaMexico(fecha_resolucion) || actual.fechaResolucion || new Date();
   } else if (estado === 'en_proceso' && fecha_resolucion) {
-    data.fechaResolucion = new Date(fecha_resolucion);
+    const parsedFecha = parsearFechaMexico(fecha_resolucion);
+    if (parsedFecha) data.fechaResolucion = parsedFecha;
   }
 
   const reporte = await prisma.reporteOficina.update({

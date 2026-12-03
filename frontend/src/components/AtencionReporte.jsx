@@ -53,7 +53,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     if (hora.length === 5) {
       hora = `${hora}:00`
     }
-    return `${fecha} ${hora}`
+    const offsetMin = new Date().getTimezoneOffset()
+    const signo = offsetMin <= 0 ? '+' : '-'
+    const absMin = Math.abs(offsetMin)
+    const hh = pad2(Math.floor(absMin / 60))
+    const mm = pad2(absMin % 60)
+    return `${fecha}T${hora}${signo}${hh}:${mm}`
   }
 
   const obtenerNombreSesion = () => currentUser?.nombre || currentUser?.username || ''

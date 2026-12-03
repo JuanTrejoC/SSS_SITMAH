@@ -155,14 +155,20 @@ export default function InventarioMobiliario() {
         nombreResguardante: item.nombreResguardante,
         cargo: item.cargo,
         direccion: item.direccion,
+        area: item.area || item.direccion || '',
+        ubicacionFisica: item.area || item.direccion || '',
+        numeroInventario: item.numeroInventario || 'S/N',
         tipoInventario: 'mobiliario',
         descripcionPdf: `${tituloBien}\n\n${lineasDetalle.join('\n')}`,
         numeroSeriePdf: item.numeroSerie || 'S/S',
         fechaPrestamo: new Date()
       };
 
-      await generarResguardoDocx(payloadResguardo);
-      await registrarResguardo(user?.token, { ...payloadResguardo, itemId: item.id });
+      const resguardoCreado = await registrarResguardo(user?.token, { ...payloadResguardo, itemId: item.id });
+      await generarResguardoDocx({
+        ...payloadResguardo,
+        numeroResguardo: resguardoCreado?.id ? String(resguardoCreado.id).padStart(4, '0') : '0000'
+      });
       Swal.close();
     } catch (err) {
       console.error('Error al generar Word de resguardo mobiliario:', err);

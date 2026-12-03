@@ -5,7 +5,7 @@ import { API_BASE_URL } from '../config';
  * en el módulo de Resguardos y se pueda adjuntar la imagen firmada.
  * Nunca lanza error: si falla, solo se avisa en consola para no bloquear el Word.
  */
-export async function registrarResguardo(token, { tipoInventario, itemId, nombreResguardante, cargo, direccion, descripcionPdf, numeroSeriePdf }) {
+export async function registrarResguardo(token, { tipoInventario, itemId, nombreResguardante, cargo, direccion, area, descripcionPdf, numeroSeriePdf }) {
   if (!token || !itemId) return null;
   const nombreFinal = (nombreResguardante || '').trim() || 'Por Asignar';
   try {
@@ -18,7 +18,7 @@ export async function registrarResguardo(token, { tipoInventario, itemId, nombre
         nombreResguardante: nombreFinal,
         cargo: cargo || '',
         direccion: direccion || '',
-        area: direccion || '',
+        area: area || direccion || '',
         descripcionPdf: descripcionPdf || '',
         numeroSeriePdf: numeroSeriePdf || ''
       })

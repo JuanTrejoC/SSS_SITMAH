@@ -1205,6 +1205,11 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   const kpiGap = 3
   const kpiW = (contentWidth - kpiGap * 3) / 4
   const kpiH = 19.5
+  const slaEsHabilPdf = Boolean(kpis.slaEsHabil ?? (modulo === 'oficina'))
+  const slaMetaHorasPdf = Number(kpis.slaMetaHoras) || (slaEsHabilPdf ? 16 : 48)
+  const etiquetaSlaPdfCorta = slaEsHabilPdf ? `${slaMetaHorasPdf}h háb.` : `${slaMetaHorasPdf}h`
+  const etiquetaSlaPdfLarga = slaEsHabilPdf ? `${slaMetaHorasPdf} HRS HÁBILES` : `${slaMetaHorasPdf} HRS`
+
   const tarjetasKpi = [
     {
       titulo: 'TASA DE RESOLUCIÓN',
@@ -1213,15 +1218,15 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       accent: [105, 27, 49]
     },
     {
-      titulo: 'TIEMPO PROMEDIO',
-      valor: `${kpis.mttrHoras} hrs`,
-      sub: kpis.mttrHoras <= 48 ? 'Dentro de meta (<= 48h)' : 'Por encima de 48h',
+      titulo: 'TIEMPO DE RESOLUCIÓN',
+      valor: `${kpis.mttrHoras} ${slaEsHabilPdf ? 'hrs háb.' : 'hrs'}`,
+      sub: kpis.mttrHoras <= slaMetaHorasPdf ? `Dentro de meta (<= ${etiquetaSlaPdfCorta})` : `Por encima de ${etiquetaSlaPdfCorta}`,
       accent: [105, 27, 49]
     },
     {
       titulo: 'PRIMERA RESPUESTA',
       valor: primeraRespTexto,
-      sub: 'Registro a atención inicial',
+      sub: slaEsHabilPdf ? 'Horario hábil L–V (9am–5pm)' : 'Registro a atención inicial',
       accent: [105, 27, 49]
     },
     {
@@ -1269,7 +1274,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   currentY = dibujarBarraSeccion(
     doc,
     currentY,
-    `${roman(secNum++)}. ESTATUS DE ATENCIÓN Y CUMPLIMIENTO DE TIEMPO (48 HRS)`,
+    `${roman(secNum++)}. ESTATUS DE ATENCIÓN Y CUMPLIMIENTO DE TIEMPO (${etiquetaSlaPdfLarga})`,
     `En tiempo: ${kpis.cumplimientoSla}%`
   )
 
@@ -1304,7 +1309,13 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setFontSize(8)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(105, 27, 49)
-  doc.text('Cumplimiento de tiempo de respuesta (máx. 48 hrs)', rightX, currentY + 6.5)
+  doc.text(
+    slaEsHabilPdf
+      ? 'Cumplimiento de tiempo (máx. 16 hrs hábiles · L–V 9am–5pm)'
+      : 'Cumplimiento de tiempo de respuesta (máx. 48 hrs)',
+    rightX,
+    currentY + 6.5
+  )
 
   // Barra de progreso SLA en color vino oficial (o verde si >= 85%)
   const barY = currentY + 10
@@ -1332,7 +1343,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setFontSize(6.8)
   doc.setTextColor(22, 101, 52)
   doc.setFont(undefined, 'bold')
-  doc.text('EN TIEMPO (<= 48h)', rightX + 3, miniY + 4.3)
+  doc.text(`EN TIEMPO (<= ${etiquetaSlaPdfCorta})`, rightX + 3, miniY + 4.3)
   doc.setFontSize(10.2)
   doc.text(`${kpis.slaDentro} ${kpis.slaDentro === 1 ? 'reporte' : 'reportes'}`, rightX + 3, miniY + 9.4)
 
@@ -1351,7 +1362,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setFont(undefined, 'normal')
   doc.setTextColor(71, 85, 105)
   doc.text(
-    `Refacciones: ${kpis.refaccionesUtilizadas}   |   Reemplazos: ${kpis.reemplazosEquipo}   |   Rezagados (+48h): ${rezagados.total}`,
+    `Refacciones: ${kpis.refaccionesUtilizadas}   |   Reemplazos: ${kpis.reemplazosEquipo}   |   Rezagados (+${etiquetaSlaPdfCorta}): ${rezagados.total}`,
     rightX,
     currentY + 36,
     { maxWidth: rightW }
@@ -1359,9 +1370,9 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
 
   currentY += boxH + 3
 
-  // Identificación directa de folio(s) resueltos fuera de tiempo (> 48h)
+  // Identificación directa de folio(s) resueltos fuera de tiempo
   const SLA_48H_MS = 48 * 3600000
-  const fueraListaPdf = Array.isArray(stats?.fueraDeTiempoLista) && stats.fueraDeTiempoLista.length > 0
+  const fueraListaPdf = Array.isArray(stats?.fueraDeTiempoLista)
     ? stats.fueraDeTiempoLista
     : reportes
         .map(r => {
@@ -1380,7 +1391,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   if (fueraListaPdf.length > 0) {
     const foliosTxt = fueraListaPdf
       .slice(0, 5)
-      .map(f => `${f.folio} (${f.horas != null ? `${f.horas} hrs` : '+48h'})`)
+      .map(f => `${f.folio} (${f.horas != null ? `${f.horas} ${f.esHabil ? 'hrs háb.' : 'hrs'}` : `+${etiquetaSlaPdfCorta}`})`)
       .join('  ·  ') + (fueraListaPdf.length > 5 ? `  ·  +${fueraListaPdf.length - 5} más` : '')
 
     doc.setFillColor(254, 242, 242)
@@ -1390,7 +1401,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     doc.setFont(undefined, 'bold')
     doc.setTextColor(185, 28, 28)
     doc.text(
-      `${fueraListaPdf.length === 1 ? 'Folio fuera de tiempo (+48h):' : 'Folios fuera de tiempo (+48h):'}  ${foliosTxt}`,
+      `${fueraListaPdf.length === 1 ? `Folio fuera de tiempo (+${etiquetaSlaPdfCorta}):` : `Folios fuera de tiempo (+${etiquetaSlaPdfCorta}):`}  ${foliosTxt}`,
       margin + 3,
       currentY + 4.6,
       { maxWidth: contentWidth - 6 }
@@ -1687,7 +1698,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     currentY = dibujarBarraSeccion(
       doc,
       currentY,
-      `${roman(secNum++)}. REPORTES REZAGADOS (+48 HRS SIN ATENDER)`,
+      `${roman(secNum++)}. REPORTES REZAGADOS (+${etiquetaSlaPdfLarga} SIN ATENDER)`,
       `${rezagados.total} alerta${rezagados.total === 1 ? '' : 's'}`
     )
 
