@@ -9,6 +9,7 @@ import Swal from 'sweetalert2'
 import AtencionReporte from '../components/AtencionReporte'
 import ModalAsignacionEquipo from '../components/ModalAsignacionEquipo'
 import ModalReemplazoEquipo from '../components/ModalReemplazoEquipo'
+import VisorFotoModal from '../components/VisorFotoModal'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
@@ -42,6 +43,7 @@ export default function DashboardOficinas() {
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
   const [modalReemplazoAbierto, setModalReemplazoAbierto] = useState(false)
+  const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const [modalAsignacionAbierto, setModalAsignacionAbierto] = useState(false)
 
@@ -1273,17 +1275,12 @@ export default function DashboardOficinas() {
                             maxWidth: '200px', backgroundColor: 'white'
                           }}>
                             {ev.mimetype?.startsWith('image/') ? (
-                              <a
-                                href={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <img
-                                  src={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
-                                  alt={ev.filename}
-                                  style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
-                                />
-                              </a>
+                              <img
+                                src={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
+                                alt={ev.filename}
+                                onClick={() => setFotoAmpliada({ src: `${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`, alt: ev.filename || 'Evidencia fotográfica' })}
+                                style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
+                              />
                             ) : (
                               <a
                                 href={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
@@ -1654,6 +1651,12 @@ export default function DashboardOficinas() {
           await recargarDetalle(id);
           cargarReportes();
         }}
+      />
+
+      <VisorFotoModal
+        src={fotoAmpliada?.src}
+        alt={fotoAmpliada?.alt}
+        onClose={() => setFotoAmpliada(null)}
       />
     </div>
   )

@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/db');
 
 const MAPA_TIPOS_FRIENDLY = {
   camara: ['camara', 'videovigilancia', 'vigilancia'],

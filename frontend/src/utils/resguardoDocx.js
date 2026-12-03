@@ -605,10 +605,11 @@ export async function generarResguardoDocx(resguardo) {
   const usarDosHojas = alturaTablaLineas > 6;
 
   const lineSpacingTexto = 225;
-  const espacioEntreClausulas = 55;
+  const espacioEntreClausulas = 65;
   const paddingCeldaMeta = 45;
   const paddingCeldaDetalle = 80;
-  const espacioSobreFirmas = 420;
+  // ~1.94 cm libres arriba de la línea de firma (200 after cláusula 5 + 160 top celda + 740 before párrafo = 1100 twips)
+  const espacioSobreFirmas = 740;
 
   // Párrafos para la celda de Número de serie
   const serieParagraphs = serieLineas.length > 0 ? serieLineas.map((linea, index) =>
@@ -837,7 +838,7 @@ export async function generarResguardoDocx(resguardo) {
             margin: {
               top: usarDosHojas ? 1320 : 1220, // espacio limpio debajo del Header institucional
               right: 720,  // 0.50 in
-              bottom: 680, // espacio limpio arriba del pie de página de 4 líneas
+              bottom: 760, // espacio limpio arriba del pie de página de 4 líneas
               left: 720,   // 0.50 in
               header: 260,
               footer: 180
@@ -1223,15 +1224,16 @@ export async function generarResguardoDocx(resguardo) {
             espacioEntreClausulas,
             usarDosHojas
           ),
-          // keepNext: true garantiza que la cláusula 5 siempre permanezca unida al bloque de firmas
+          // keepNext: true garantiza que la cláusula 5 siempre permanezca unida al bloque de firmas;
+          // si no cabe completa con el espacio amplio de firma en la hoja actual, Word pasa ambas a la siguiente hoja.
           crearClausula(
             '5.- Aceptación.',
             'Con su firma, la persona resguardante manifiesta recibir el bien descrito y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.',
-            120,
+            200,
             true
           ),
 
-          // 6. BLOQUE DE FIRMAS ALINEADO Y SEPARADO DEL PUNTO 5
+          // 6. BLOQUE DE FIRMAS ALINEADO Y CON ESPACIO AMPLIO (~2 cm) PARA FIRMA AUTÓGRAFA
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             columnWidths: [5400, 5400],
@@ -1244,12 +1246,12 @@ export async function generarResguardoDocx(resguardo) {
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: espacioSobreFirmas, bottom: 25, left: 80, right: 140 },
+                    margins: { top: 160, bottom: 30, left: 80, right: 140 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
                         keepNext: true,
-                        spacing: { before: 0, after: 0 },
+                        spacing: { before: espacioSobreFirmas, after: 0 },
                         children: [
                           new TextRun({
                             text: '___________________________',
@@ -1265,12 +1267,12 @@ export async function generarResguardoDocx(resguardo) {
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: espacioSobreFirmas, bottom: 25, left: 140, right: 80 },
+                    margins: { top: 160, bottom: 30, left: 140, right: 80 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
                         keepNext: true,
-                        spacing: { before: 0, after: 0 },
+                        spacing: { before: espacioSobreFirmas, after: 0 },
                         children: [
                           new TextRun({
                             text: '___________________________',
@@ -1612,10 +1614,11 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
 
   const usarDosHojas = totalLineasEst > 6;
   const lineSpacingTexto = 225;
-  const espacioEntreClausulas = 55;
+  const espacioEntreClausulas = 65;
   const paddingCeldaMeta = 45;
   const paddingCeldaDetalle = 70;
-  const espacioSobreFirmas = 420;
+  // ~1.94 cm libres arriba de la línea de firma (200 after cláusula 5 + 160 top celda + 740 before párrafo = 1100 twips)
+  const espacioSobreFirmas = 740;
 
   const bordeSolido = { style: BorderStyle.SINGLE, size: 6, color: '333333' };
   const sinBordes = {
@@ -1768,7 +1771,7 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
             margin: {
               top: 1280,
               right: 720,
-              bottom: 680,
+              bottom: 760,
               left: 720,
               header: 260,
               footer: 180
@@ -1935,7 +1938,7 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
           crearClausula('2.- Ubicación y prohibición de movimiento.', 'El equipo deberá permanecer en la ubicación señalada en el presente resguardo. Queda prohibido moverlo, reubicarlo, intercambiarlo, prestarlo, cederlo, retirarlo o transferirlo, así como separar o modificar sus componentes y accesorios, sin autorización previa y por escrito de las instancias administrativas competentes.'),
           crearClausula('3.- Reporte de incidencias.', 'La persona resguardante deberá informar oportunamente cualquier falla, daño, deterioro, extravío o robo. Asimismo, deberá abstenerse de realizar reparaciones, modificaciones o intervenciones técnicas por cuenta propia o mediante personal no autorizado.'),
           crearClausula('4.- Autorización y actualización.', 'Todo cambio de ubicación, asignación de usuario, sustitución o modificación de los bienes deberá contar previamente con autorización y quedar documentado, realizando la actualización del inventario y del resguardo correspondiente.', espacioEntreClausulas, usarDosHojas),
-          crearClausula('5.- Aceptación.', 'Con su firma, la persona resguardante manifiesta recibir los bienes descritos y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.', 120, true),
+          crearClausula('5.- Aceptación.', 'Con su firma, la persona resguardante manifiesta recibir los bienes descritos y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.', 200, true),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             columnWidths: [5400, 5400],
@@ -1947,14 +1950,14 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: espacioSobreFirmas, bottom: 25, left: 80, right: 140 },
-                    children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
+                    margins: { top: 160, bottom: 30, left: 80, right: 140 },
+                    children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: espacioSobreFirmas, after: 0 }, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
                   }),
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: espacioSobreFirmas, bottom: 25, left: 140, right: 80 },
-                    children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
+                    margins: { top: 160, bottom: 30, left: 140, right: 80 },
+                    children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: espacioSobreFirmas, after: 0 }, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
                   })
                 ]
               }),

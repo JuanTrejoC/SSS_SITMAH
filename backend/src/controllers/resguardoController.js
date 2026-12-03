@@ -14,76 +14,210 @@ function borrarArchivo(nombre) {
 const normalizarNombreMayus = (val) =>
   typeof val === 'string' ? val.trim().replace(/\s+/g, ' ').toUpperCase() : '';
 
-async function sincronizarResguardosPendientes() {
+const TITULOS_PERSONA = new Set(['ing', 'lic', 'arq', 'mtro', 'mtra', 'dr', 'dra', 'c', 'cp', 'tec']);
+
+const normalizarClaveIdentidad = (val) => {
+  const palabras = String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  while (palabras.length > 1 && TITULOS_PERSONA.has(palabras[0])) {
+    palabras.shift();
+  }
+  return palabras.sort().join(' ');
+};
+
+// Cierra (si está firmado) o elimina (si está sin firmar) resguardos activos sobrantes para evitar que un mismo bien tenga 2 responsables activos
+async function depurarResguardosSobrantes(lista = []) {
+  for (const r of lista) {
+    if (r.archivoFirmado) {
+      await prisma.resguardo.update({
+        where: { id: r.id },
+        data: { estado: 'Devuelto', fechaDevolucion: new Date() }
+      });
+    } else {
+      await prisma.resguardo.delete({ where: { id: r.id } });
+    }
+  }
+}
+
+let syncEnProgreso = null;
+
+async function ejecutarSincronizacionResguardos() {
   try {
-    const mobiliarios = await prisma.inventarioMobiliario.findMany({
-      where: { nombreResguardante: { not: '' } }
-    });
-    for (const m of mobiliarios) {
-      const resp = normalizarNombreMayus(m.nombreResguardante);
-      if (!resp || resp === 'N/A') continue;
-      const existe = await prisma.resguardo.findFirst({ where: { mobiliarioId: m.id } });
-      if (!existe) {
-        const tituloBien = (m.bien || 'MOBILIARIO').toUpperCase();
-        const lineas = [];
-        if (m.marca || m.modelo) lineas.push(`MARCA ${m.marca || 'S/M'}, MODELO ${m.modelo || 'S/M'}`);
-        if (m.numeroInventario) lineas.push(`No. de Inventario: ${m.numeroInventario}`);
-        if (m.descripcion) lineas.push(m.descripcion);
-        await prisma.resguardo.create({
-          data: {
-            tipoInventario: 'mobiliario',
-            mobiliarioId: m.id,
-            nombreResguardante: resp,
-            cargo: m.cargo || '',
-            direccion: m.direccion || '',
-            area: m.direccion || '',
-            descripcionPdf: `${tituloBien}\n\n${lineas.join('\n')}`,
-            numeroSeriePdf: m.numeroSerie || 'S/S',
-            fechaPrestamo: m.createdAt || new Date(),
-            estado: 'Activo'
+    // 1. Limpiar/archivar resguardos activos de equipos que ya no están activos o son periféricos vinculados
+    await Promise.all([
+      prisma.resguardo.deleteMany({
+        where: {
+          tipoInventario: 'tecnologico',
+          estado: 'Activo',
+          archivoFirmado: null,
+          equipoTecnologico: {
+            estatus: { notIn: ['Activo', 'Operando'] }
           }
-        });
+        }
+      }),
+      prisma.resguardo.updateMany({
+        where: {
+          tipoInventario: 'tecnologico',
+          estado: 'Activo',
+          archivoFirmado: { not: null },
+          equipoTecnologico: {
+            estatus: { notIn: ['Activo', 'Operando'] }
+          }
+        },
+        data: {
+          estado: 'Devuelto',
+          fechaDevolucion: new Date()
+        }
+      }),
+      prisma.resguardo.deleteMany({
+        where: {
+          tipoInventario: 'tecnologico',
+          archivoFirmado: null,
+          equipoTecnologico: {
+            equipoPrincipalId: { not: null }
+          }
+        }
+      })
+    ]);
+
+    // 2. Cargar inventarios y resguardos activos en 3 consultas paralelas (elimina N+1 de +1,000 consultas)
+    const [mobiliarios, equipos, resguardosActivos] = await Promise.all([
+      prisma.inventarioMobiliario.findMany(),
+      prisma.equipoTecnologico.findMany({
+        where: {
+          OR: [
+            { estatus: { in: ['Activo', 'Operando'] } },
+            { estatus: null }
+          ],
+          equipoPrincipalId: null
+        },
+        include: {
+          componentes: {
+            where: {
+              estatus: { notIn: ['Baja', 'baja', 'Desincorporado', 'desincorporado'] }
+            }
+          }
+        }
+      }),
+      prisma.resguardo.findMany({
+        where: { estado: 'Activo' },
+        orderBy: [{ createdAt: 'desc' }]
+      })
+    ]);
+
+    // Indexar en memoria por mobiliarioId y equipoTecnologicoId
+    const porMobiliario = new Map();
+    const porEquipo = new Map();
+    for (const r of resguardosActivos) {
+      if (r.mobiliarioId != null) {
+        if (!porMobiliario.has(r.mobiliarioId)) porMobiliario.set(r.mobiliarioId, []);
+        porMobiliario.get(r.mobiliarioId).push(r);
+      }
+      if (r.equipoTecnologicoId != null) {
+        if (!porEquipo.has(r.equipoTecnologicoId)) porEquipo.set(r.equipoTecnologicoId, []);
+        porEquipo.get(r.equipoTecnologicoId).push(r);
       }
     }
 
-    // Limpiar resguardos activos sin firmar de equipos que ya no están activos (ej. regresaron a Stock o Baja)
-    await prisma.resguardo.deleteMany({
-      where: {
-        tipoInventario: 'tecnologico',
-        estado: 'Activo',
-        archivoFirmado: null,
-        equipoTecnologico: {
-          estatus: { not: 'Activo' }
-        }
-      }
-    });
+    // 3. Sincronizar Mobiliario (solo escribe en BD cuando realmente hay diferencias)
+    for (const m of mobiliarios) {
+      const resp = normalizarNombreMayus(m.nombreResguardante);
+      const activosMob = porMobiliario.get(m.id) || [];
 
-    // Limpiar resguardos activos sin firmar de componentes/periféricos que pertenecen a un equipo principal (para consolidar en 1 solo resguardo de Kit)
-    await prisma.resguardo.deleteMany({
-      where: {
-        tipoInventario: 'tecnologico',
-        archivoFirmado: null,
-        equipoTecnologico: {
-          equipoPrincipalId: { not: null }
-        }
+      if (!resp || resp === 'N/A') {
+        const sinFirma = activosMob.filter(r => !r.archivoFirmado);
+        if (sinFirma.length > 0) await depurarResguardosSobrantes(sinFirma);
+        continue;
       }
-    });
 
-    // Sincronizar todos los equipos tecnológicos principales con estatus 'Activo'
-    const equipos = await prisma.equipoTecnologico.findMany({
-      where: {
-        estatus: 'Activo',
-        equipoPrincipalId: null // Solo equipos principales (PCs, Laptops o equipos sueltos no vinculados)
-      },
-      include: {
-        componentes: {
-          where: {
-            estatus: { notIn: ['Baja', 'baja', 'Desincorporado', 'desincorporado'] }
+      const tituloBien = (m.bien || 'MOBILIARIO').toUpperCase();
+      const lineas = [];
+      if (m.marca || m.modelo) lineas.push(`MARCA ${m.marca || 'S/M'}, MODELO ${m.modelo || 'S/M'}`);
+      if (m.numeroInventario) lineas.push(`No. de Inventario: ${m.numeroInventario}`);
+      if (m.descripcion) lineas.push(m.descripcion);
+      const descripcionFinal = `${tituloBien}\n\n${lineas.join('\n')}`;
+      const serieFinal = m.numeroSerie || 'S/S';
+
+      const claveResp = normalizarClaveIdentidad(resp);
+      const delActual = activosMob.filter(r => normalizarClaveIdentidad(r.nombreResguardante) === claveResp);
+
+      if (delActual.length > 0) {
+        const principal = delActual.find(r => !!r.archivoFirmado) || delActual[0];
+        const sobrantes = activosMob.filter(r => r.id !== principal.id);
+        if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
+
+        if (!principal.archivoFirmado) {
+          const cargoNuevo = m.cargo || principal.cargo || '';
+          const dirNueva = m.direccion || principal.direccion || '';
+          const areaNueva = m.direccion || principal.area || '';
+          const cambio =
+            principal.nombreResguardante !== resp ||
+            (principal.cargo || '') !== cargoNuevo ||
+            (principal.direccion || '') !== dirNueva ||
+            (principal.area || '') !== areaNueva ||
+            (principal.descripcionPdf || '') !== descripcionFinal ||
+            (principal.numeroSeriePdf || '') !== serieFinal;
+
+          if (cambio) {
+            await prisma.resguardo.update({
+              where: { id: principal.id },
+              data: {
+                nombreResguardante: resp,
+                cargo: cargoNuevo,
+                direccion: dirNueva,
+                area: areaNueva,
+                descripcionPdf: descripcionFinal,
+                numeroSeriePdf: serieFinal
+              }
+            });
           }
         }
-      }
-    });
+      } else {
+        const firmadosAnteriores = activosMob.filter(r => !!r.archivoFirmado);
+        const sinFirmaAnteriores = activosMob.filter(r => !r.archivoFirmado);
+        if (firmadosAnteriores.length > 0) await depurarResguardosSobrantes(firmadosAnteriores);
 
+        if (sinFirmaAnteriores.length > 0) {
+          const reutilizar = sinFirmaAnteriores[0];
+          if (sinFirmaAnteriores.length > 1) await depurarResguardosSobrantes(sinFirmaAnteriores.slice(1));
+          await prisma.resguardo.update({
+            where: { id: reutilizar.id },
+            data: {
+              nombreResguardante: resp,
+              cargo: m.cargo || '',
+              direccion: m.direccion || '',
+              area: m.direccion || '',
+              descripcionPdf: descripcionFinal,
+              numeroSeriePdf: serieFinal
+            }
+          });
+        } else {
+          await prisma.resguardo.create({
+            data: {
+              tipoInventario: 'mobiliario',
+              mobiliarioId: m.id,
+              nombreResguardante: resp,
+              cargo: m.cargo || '',
+              direccion: m.direccion || '',
+              area: m.direccion || '',
+              descripcionPdf: descripcionFinal,
+              numeroSeriePdf: serieFinal,
+              fechaPrestamo: m.createdAt || new Date(),
+              estado: 'Activo'
+            }
+          });
+        }
+      }
+    }
+
+    // 4. Sincronizar Equipos Tecnológicos principales (solo escribe en BD cuando hay diferencias)
     for (const eq of equipos) {
       const resp = normalizarNombreMayus(eq.responsable);
       const nombreResp = (resp && resp !== 'N/A' && !resp.toLowerCase().includes('área tecnológica'))
@@ -97,7 +231,6 @@ async function sincronizarResguardosPendientes() {
       if (eq.numeroInventario) lineas.push(`No. Inventario: ${eq.numeroInventario}`);
       if (eq.areaUbicacion) lineas.push(`Ubicación: ${eq.areaUbicacion}`);
 
-      // Si tiene componentes/periféricos vinculados (Kit de Cómputo)
       if (eq.componentes && eq.componentes.length > 0) {
         lineas.push('');
         lineas.push('Accesorios y componentes vinculados (Kit de Cómputo):');
@@ -110,7 +243,6 @@ async function sincronizarResguardosPendientes() {
         });
       }
 
-      // Preparar series consolidadas
       const seriesArr = [];
       if (eq.numeroSerie && eq.numeroSerie !== 'S/S' && eq.numeroSerie !== 'N/A') {
         seriesArr.push(`${tipoLabel}: ${eq.numeroSerie}`);
@@ -126,40 +258,89 @@ async function sincronizarResguardosPendientes() {
       const numeroSerieFinal = seriesArr.length > 0 ? seriesArr.join('\n') : (eq.numeroSerie || 'S/S');
       const descripcionFinal = `${titulo}\n\n${lineas.join('\n')}`;
 
-      const existe = await prisma.resguardo.findFirst({ where: { equipoTecnologicoId: eq.id } });
-      if (!existe) {
-        await prisma.resguardo.create({
-          data: {
-            tipoInventario: 'tecnologico',
-            equipoTecnologicoId: eq.id,
-            nombreResguardante: nombreResp,
-            cargo: eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''),
-            direccion: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
-            area: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
-            descripcionPdf: descripcionFinal,
-            numeroSeriePdf: numeroSerieFinal,
-            fechaPrestamo: new Date(),
-            estado: 'Activo'
+      const activosEq = porEquipo.get(eq.id) || [];
+      const claveResp = normalizarClaveIdentidad(nombreResp);
+      const delActual = activosEq.filter(r => normalizarClaveIdentidad(r.nombreResguardante) === claveResp);
+
+      if (delActual.length > 0) {
+        const principal = delActual.find(r => !!r.archivoFirmado) || delActual[0];
+        const sobrantes = activosEq.filter(r => r.id !== principal.id);
+        if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
+
+        if (!principal.archivoFirmado) {
+          const cargoNuevo = eq.cargoResponsable || principal.cargo || '';
+          const dirNueva = eq.direccion || principal.direccion || '';
+          const areaNueva = eq.direccion || principal.area || '';
+          const cambio =
+            principal.nombreResguardante !== nombreResp ||
+            (principal.cargo || '') !== cargoNuevo ||
+            (principal.direccion || '') !== dirNueva ||
+            (principal.area || '') !== areaNueva ||
+            (principal.descripcionPdf || '') !== descripcionFinal ||
+            (principal.numeroSeriePdf || '') !== numeroSerieFinal;
+
+          if (cambio) {
+            await prisma.resguardo.update({
+              where: { id: principal.id },
+              data: {
+                descripcionPdf: descripcionFinal,
+                numeroSeriePdf: numeroSerieFinal,
+                nombreResguardante: nombreResp,
+                cargo: cargoNuevo,
+                direccion: dirNueva,
+                area: areaNueva
+              }
+            });
           }
-        });
-      } else if (!existe.archivoFirmado) {
-        // Si no se ha firmado, sincronizar descripción y series actualizadas en caso de adición o cambio de periféricos
-        await prisma.resguardo.update({
-          where: { id: existe.id },
-          data: {
-            descripcionPdf: descripcionFinal,
-            numeroSeriePdf: numeroSerieFinal,
-            nombreResguardante: nombreResp,
-            cargo: eq.cargoResponsable || existe.cargo,
-            direccion: eq.direccion || existe.direccion,
-            area: eq.direccion || existe.area
-          }
-        });
+        }
+      } else {
+        const firmadosAnteriores = activosEq.filter(r => !!r.archivoFirmado);
+        const sinFirmaAnteriores = activosEq.filter(r => !r.archivoFirmado);
+        if (firmadosAnteriores.length > 0) await depurarResguardosSobrantes(firmadosAnteriores);
+
+        if (sinFirmaAnteriores.length > 0) {
+          const reutilizar = sinFirmaAnteriores[0];
+          if (sinFirmaAnteriores.length > 1) await depurarResguardosSobrantes(sinFirmaAnteriores.slice(1));
+          await prisma.resguardo.update({
+            where: { id: reutilizar.id },
+            data: {
+              descripcionPdf: descripcionFinal,
+              numeroSeriePdf: numeroSerieFinal,
+              nombreResguardante: nombreResp,
+              cargo: eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''),
+              direccion: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
+              area: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H'
+            }
+          });
+        } else {
+          await prisma.resguardo.create({
+            data: {
+              tipoInventario: 'tecnologico',
+              equipoTecnologicoId: eq.id,
+              nombreResguardante: nombreResp,
+              cargo: eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''),
+              direccion: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
+              area: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
+              descripcionPdf: descripcionFinal,
+              numeroSeriePdf: numeroSerieFinal,
+              fechaPrestamo: new Date(),
+              estado: 'Activo'
+            }
+          });
+        }
       }
     }
   } catch (err) {
     console.warn('Advertencia al sincronizar resguardos automáticos:', err);
   }
+}
+
+async function sincronizarResguardosPendientes() {
+  if (syncEnProgreso) return syncEnProgreso;
+  syncEnProgreso = ejecutarSincronizacionResguardos().finally(() => {
+    syncEnProgreso = null;
+  });
+  return syncEnProgreso;
 }
 
 async function listar(req, res) {
@@ -225,9 +406,11 @@ async function crear(req, res) {
       semaforos: 'controladorSemaforoId'
     }[tipoInventario];
 
-    // Evita duplicar el resguardo activo de la misma persona y el mismo bien
-    const existente = await prisma.resguardo.findFirst({
-      where: { [campoItem]: Number(itemId), nombreResguardante: nombreResguardanteNorm, estado: 'Activo' },
+    // Garantizar que un mismo bien nunca quede con 2 responsables activos al mismo tiempo
+    const claveNueva = normalizarClaveIdentidad(nombreResguardanteNorm);
+    const activosDelBien = await prisma.resguardo.findMany({
+      where: { [campoItem]: Number(itemId), estado: 'Activo' },
+      orderBy: [{ createdAt: 'desc' }],
       include: {
         mobiliario: true,
         equipoTecnologico: { include: { componentes: true } },
@@ -235,7 +418,40 @@ async function crear(req, res) {
         controladorSemaforo: true
       }
     });
-    if (existente) return ok(res, existente, 200);
+
+    const delMismo = activosDelBien.filter(r => normalizarClaveIdentidad(r.nombreResguardante) === claveNueva);
+    const deOtros = activosDelBien.filter(r => normalizarClaveIdentidad(r.nombreResguardante) !== claveNueva);
+
+    if (deOtros.length > 0) {
+      await depurarResguardosSobrantes(deOtros);
+    }
+
+    // Mantener alineado el responsable en el inventario origen
+    if (tipoInventario === 'tecnologico') {
+      const updateEq = { responsable: nombreResguardanteNorm, estatus: 'Activo' };
+      if (cargo) updateEq.cargoResponsable = cargo;
+      if (direccion) updateEq.direccion = direccion;
+      await prisma.equipoTecnologico.update({
+        where: { id: Number(itemId) },
+        data: updateEq
+      }).catch(err => console.warn('Aviso sincronizando responsable en equipoTecnologico:', err));
+    } else if (tipoInventario === 'mobiliario') {
+      const updateMob = { nombreResguardante: nombreResguardanteNorm };
+      if (cargo) updateMob.cargo = cargo;
+      if (direccion) updateMob.direccion = direccion;
+      await prisma.inventarioMobiliario.update({
+        where: { id: Number(itemId) },
+        data: updateMob
+      }).catch(err => console.warn('Aviso sincronizando resguardante en inventarioMobiliario:', err));
+    }
+
+    if (delMismo.length > 0) {
+      const principal = delMismo.find(r => !!r.archivoFirmado) || delMismo[0];
+      if (delMismo.length > 1) {
+        await depurarResguardosSobrantes(delMismo.filter(r => r.id !== principal.id));
+      }
+      return ok(res, principal, 200);
+    }
 
     const nuevoResguardo = await prisma.resguardo.create({
       data,

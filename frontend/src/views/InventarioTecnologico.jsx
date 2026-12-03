@@ -559,52 +559,23 @@ export default function InventarioTecnologico() {
 
   useEffect(() => {
     const cargarCatalogos = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/catalogos/sedes`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.ok && json.data && json.data.length > 0) {
-            setSedesList(json.data.map(s => s.nombre));
-          }
-        }
-      } catch (err) {
-        console.error('Error al cargar sedes:', err);
+      const [resSedes, resCargos, resAreas, resEstaciones] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/catalogos/sedes`).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/catalogos/cargos`).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/catalogos/areas`).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/catalogos/estaciones`).then(r => r.ok ? r.json() : null)
+      ]);
+      if (resSedes.status === 'fulfilled' && resSedes.value?.ok && resSedes.value.data?.length > 0) {
+        setSedesList(resSedes.value.data.map(s => s.nombre));
       }
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/catalogos/cargos`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.ok && json.data && json.data.length > 0) {
-            setCargosList(json.data.map(c => c.nombre));
-          }
-        }
-      } catch (err) {
-        console.error('Error al cargar cargos:', err);
+      if (resCargos.status === 'fulfilled' && resCargos.value?.ok && resCargos.value.data?.length > 0) {
+        setCargosList(resCargos.value.data.map(c => c.nombre));
       }
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/catalogos/areas`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.ok && json.data && json.data.length > 0) {
-            setAreasList(json.data.map(a => a.nombre));
-          }
-        }
-      } catch (err) {
-        console.error('Error al cargar areas:', err);
+      if (resAreas.status === 'fulfilled' && resAreas.value?.ok && resAreas.value.data?.length > 0) {
+        setAreasList(resAreas.value.data.map(a => a.nombre));
       }
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/catalogos/estaciones`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.ok && json.data && json.data.length > 0) {
-            setEstacionesList(json.data);
-          }
-        }
-      } catch (err) {
-        console.error('Error al cargar estaciones:', err);
+      if (resEstaciones.status === 'fulfilled' && resEstaciones.value?.ok && resEstaciones.value.data?.length > 0) {
+        setEstacionesList(resEstaciones.value.data);
       }
     };
     cargarCatalogos();
@@ -632,7 +603,7 @@ export default function InventarioTecnologico() {
     };
   }
 
-  const cargarEquipos = async () => {
+  const cargarEquipos = async (refrescarResumen = false) => {
     setCargando(true);
     try {
       const query = new URLSearchParams({
@@ -648,7 +619,9 @@ export default function InventarioTecnologico() {
       if (res.ok && json.ok) {
         setEquipos(json.data);
         setTotal(json.meta.total);
-        cargarTodosLosEquipos();
+        if (refrescarResumen) {
+          cargarTodosLosEquipos();
+        }
       }
     } catch (err) {
       console.error('Error al cargar equipos:', err);
@@ -659,10 +632,10 @@ export default function InventarioTecnologico() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      cargarEquipos();
-    }, 250);
+      cargarEquipos(false);
+    }, 300);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/set-state-in-effect
   }, [pagina, busqueda, filtroTipo]);
 
   const exportarAExcel = async () => {
@@ -1504,7 +1477,7 @@ export default function InventarioTecnologico() {
         Swal.fire('Éxito', json.message || (editandoId ? 'Equipo actualizado' : 'Equipo registrado'), 'success');
         setModalAbierto(false);
         resetForm();
-        cargarEquipos();
+        cargarEquipos(true);
       } else {
         mostrarAlertaError(json.error || 'Error al guardar el equipo', 'Error', 'Error al guardar el equipo');
       }
@@ -1631,7 +1604,7 @@ export default function InventarioTecnologico() {
 
         if (res.ok) {
           Swal.fire('¡Desvinculado!', 'El equipo ahora es independiente.', 'success');
-          cargarEquipos();
+          cargarEquipos(true);
         } else {
           const data = await res.json();
           Swal.fire('Error', data.error || 'No se pudo desvincular el equipo', 'error');
@@ -1670,7 +1643,7 @@ export default function InventarioTecnologico() {
 
         if (res.ok) {
           Swal.fire('¡Periféricos Desvinculados!', 'Los periféricos ahora son independientes.', 'success');
-          cargarEquipos();
+          cargarEquipos(true);
         } else {
           const data = await res.json();
           Swal.fire('Error', data.error || 'No se pudieron desvincular los periféricos', 'error');
@@ -1753,7 +1726,7 @@ export default function InventarioTecnologico() {
 
         if (res.ok) {
           Swal.fire('¡Vinculado!', `El equipo "${equipoHijo.tipo || 'Equipo'} (${equipoHijo.numeroInventario || equipoHijo.numeroSerie || 'S/N'})" fue vinculado exitosamente a "${equipoPadre.tipo || 'Equipo'} (${equipoPadre.numeroInventario || equipoPadre.numeroSerie || 'S/N'})".`, 'success');
-          cargarEquipos();
+          cargarEquipos(true);
         } else {
           const data = await res.json();
           Swal.fire('Error', data.error || 'No se pudo vincular el equipo', 'error');
@@ -1784,7 +1757,7 @@ export default function InventarioTecnologico() {
         });
         if (res.ok) {
           Swal.fire('Eliminado', 'El equipo ha sido eliminado.', 'success');
-          cargarEquipos();
+          cargarEquipos(true);
         }
       } catch (err) {
         console.error('Error al eliminar:', err);

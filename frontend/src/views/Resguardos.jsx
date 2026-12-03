@@ -10,13 +10,25 @@ import { generarResguardoDocx, generarResguardoConsolidadoDocx } from '../utils/
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH, PERSONAL_SITMAH } from '../data/personalSitmah';
 
-const normalizarClavePersona = (txt) =>
+const normalizarTextoPersona = (txt) =>
   String(txt || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+const TITULOS_PERSONA = new Set(['ing', 'lic', 'arq', 'mtro', 'mtra', 'dr', 'dra', 'c', 'cp', 'tec']);
+
+// Clave de identidad independiente del orden de palabras, acentos o títulos (ej. "ISRAEL MORENO GÓMEZ" === "MORENO GOMEZ ISRAEL")
+const normalizarClavePersona = (txt) => {
+  const palabras = normalizarTextoPersona(txt).split(' ').filter(Boolean);
+  while (palabras.length > 1 && TITULOS_PERSONA.has(palabras[0])) {
+    palabras.shift();
+  }
+  return palabras.sort().join(' ');
+};
 
 const formatearAreaCorta = (txt) => {
   const s = String(txt || '').trim();
@@ -500,8 +512,8 @@ function Resguardos() {
 
     listaResguardos.forEach(r => {
       if (r.nombreResguardante && r.nombreResguardante.trim()) {
-        const key = r.nombreResguardante.trim().toLowerCase();
-        if (!mapa.has(key)) {
+        const key = normalizarClavePersona(r.nombreResguardante);
+        if (key && !mapa.has(key)) {
           mapa.set(key, {
             nombre: r.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
             cargo: r.cargo || '',
@@ -514,8 +526,8 @@ function Resguardos() {
     listaItems.forEach(i => {
       const nombre = i.nombreResguardante || i.responsable;
       if (nombre && nombre.trim()) {
-        const key = nombre.trim().toLowerCase();
-        if (!mapa.has(key)) {
+        const key = normalizarClavePersona(nombre);
+        if (key && !mapa.has(key)) {
           mapa.set(key, {
             nombre: nombre.trim().replace(/\s+/g, ' ').toUpperCase(),
             cargo: i.cargo || i.cargoResponsable || '',
@@ -1202,6 +1214,10 @@ function Resguardos() {
 
         const firmados = activos.filter(r => !!r.archivoFirmado).length;
         const sinFirma = activos.length - firmados;
+        const perifericosVinculados = activos.reduce(
+          (acc, r) => acc + ((r.equipoTecnologico?.componentes || []).filter(c => !['baja', 'desincorporado'].includes(String(c.estatus || '').toLowerCase())).length),
+          0
+        );
 
         return {
           ...p,
@@ -1213,7 +1229,8 @@ function Resguardos() {
           activosMob,
           devueltosMob,
           firmados,
-          sinFirma
+          sinFirma,
+          perifericosVinculados
         };
       })
       .sort((a, b) => {
@@ -1222,9 +1239,58 @@ function Resguardos() {
       });
   }, [resguardos, categoriaTab]);
 
+  const coincideBusquedaEnResguardo = (r, term, termCompacto) => {
+    if (!term) return false;
+    const partes = [
+      getNombreItem(r),
+      String(r.id || '').padStart(4, '0'),
+      r.numeroSeriePdf,
+      r.descripcionPdf,
+      r.mobiliario?.numeroInventario,
+      r.mobiliario?.numeroSerie,
+      r.mobiliario?.marca,
+      r.mobiliario?.modelo,
+      r.equipoTecnologico?.numeroInventario,
+      r.equipoTecnologico?.numeroSerie,
+      r.equipoTecnologico?.marca,
+      r.equipoTecnologico?.modelo,
+      r.equipoTecnologico?.areaUbicacion,
+      r.existencia?.numeroInventario,
+      r.existencia?.numeroSerie
+    ];
+
+    // Incluir detalles JSON del equipo (series de monitor/teclado/mouse/regulador, MAC, etc.)
+    const det = r.equipoTecnologico?.detalles;
+    if (det && typeof det === 'object') {
+      Object.values(det).forEach(v => {
+        if (v !== null && v !== undefined && typeof v !== 'object') partes.push(String(v));
+      });
+    }
+
+    // Incluir periféricos/componentes vinculados dentro del Kit de Cómputo
+    const comps = r.equipoTecnologico?.componentes || [];
+    comps.forEach(c => {
+      partes.push(c.tipo, c.marca, c.modelo, c.numeroInventario, c.numeroSerie);
+      if (c.detalles && typeof c.detalles === 'object') {
+        Object.values(c.detalles).forEach(v => {
+          if (v !== null && v !== undefined && typeof v !== 'object') partes.push(String(v));
+        });
+      }
+    });
+
+    const texto = partes.filter(Boolean).join(' ').toLowerCase();
+    if (texto.includes(term)) return true;
+    if (termCompacto && termCompacto.length >= 3) {
+      const textoCompacto = texto.replace(/[\s\-_]/g, '');
+      if (textoCompacto.includes(termCompacto)) return true;
+    }
+    return false;
+  };
+
   const personalFiltrado = useMemo(() => {
     const term = busqueda.toLowerCase().trim();
-    const termNorm = normalizarClavePersona(busqueda);
+    const termCompacto = term.replace(/[\s\-_]/g, '');
+    const palabrasTerm = normalizarTextoPersona(busqueda).split(' ').filter(Boolean);
 
     return directorioPersonal.filter((p) => {
       if (filtroPersonal === 'con_bienes' && p.activos.length === 0) return false;
@@ -1233,22 +1299,12 @@ function Resguardos() {
 
       if (!term) return true;
 
-      if (
-        normalizarClavePersona(p.nombre).includes(termNorm) ||
-        normalizarClavePersona(p.cargo).includes(termNorm) ||
-        normalizarClavePersona(p.direccion).includes(termNorm) ||
-        normalizarClavePersona(p.areaFuncional).includes(termNorm)
-      ) {
+      const textoPersona = normalizarTextoPersona(`${p.nombre} ${p.cargo} ${p.direccion} ${p.areaFuncional}`);
+      if (palabrasTerm.length > 0 && palabrasTerm.every(w => textoPersona.includes(w))) {
         return true;
       }
 
-      return p.resguardosCat.some((r) => {
-        const nombreItem = getNombreItem(r).toLowerCase();
-        const inv = (r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario || '').toLowerCase();
-        const serie = (r.numeroSeriePdf || r.mobiliario?.numeroSerie || r.equipoTecnologico?.numeroSerie || r.existencia?.numeroSerie || '').toLowerCase();
-        const folio = String(r.id || '').padStart(4, '0');
-        return nombreItem.includes(term) || inv.includes(term) || serie.includes(term) || folio.includes(term);
-      });
+      return p.resguardosCat.some((r) => coincideBusquedaEnResguardo(r, term, termCompacto));
     });
   }, [directorioPersonal, filtroPersonal, busqueda]);
 
@@ -1439,21 +1495,31 @@ function Resguardos() {
 
                     <td style={{ padding: '0.95rem 1rem', whiteSpace: 'nowrap' }}>
                       {tieneBienes ? (
-                        <span style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.4rem',
-                          padding: '0.26rem 0.72rem',
-                          borderRadius: '9999px',
-                          fontSize: '0.8rem',
-                          fontWeight: '700',
-                          whiteSpace: 'nowrap',
-                          backgroundColor: categoriaTab === 'mobiliario' ? '#e0f2fe' : '#e0e7ff',
-                          color: categoriaTab === 'mobiliario' ? '#0369a1' : '#4338ca'
-                        }}>
-                          {categoriaTab === 'mobiliario' ? <FaCouch size={12} /> : <FaDesktop size={12} />}
-                          {p.activos.length} {p.activos.length === 1 ? (categoriaTab === 'mobiliario' ? 'mueble' : 'equipo') : (categoriaTab === 'mobiliario' ? 'muebles' : 'equipos')}
-                        </span>
+                        <div>
+                          <span
+                            title={p.perifericosVinculados > 0 ? `Incluye ${p.perifericosVinculados} periférico(s) vinculado(s) dentro de sus kits` : undefined}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              padding: '0.26rem 0.72rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.8rem',
+                              fontWeight: '700',
+                              whiteSpace: 'nowrap',
+                              backgroundColor: categoriaTab === 'mobiliario' ? '#e0f2fe' : '#e0e7ff',
+                              color: categoriaTab === 'mobiliario' ? '#0369a1' : '#4338ca'
+                            }}
+                          >
+                            {categoriaTab === 'mobiliario' ? <FaCouch size={12} /> : <FaDesktop size={12} />}
+                            {p.activos.length} {p.activos.length === 1 ? (categoriaTab === 'mobiliario' ? 'mueble' : 'equipo') : (categoriaTab === 'mobiliario' ? 'muebles' : 'equipos')}
+                          </span>
+                          {categoriaTab !== 'mobiliario' && p.perifericosVinculados > 0 && (
+                            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '0.2rem', paddingLeft: '0.25rem' }}>
+                              +{p.perifericosVinculados} periférico{p.perifericosVinculados === 1 ? '' : 's'} en kit
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <span style={{ fontSize: '0.83rem', color: '#94a3b8' }}>
                           {categoriaTab === 'mobiliario' ? 'Sin mobiliario' : 'Sin equipos'}
@@ -1728,7 +1794,18 @@ function Resguardos() {
                       </tr>
                     </thead>
                     <tbody>
-                      {personaExpediente.activos.map((r) => {
+                      {[...personaExpediente.activos]
+                        .sort((a, b) => {
+                          const t = busqueda.toLowerCase().trim();
+                          if (!t) return 0;
+                          const tc = t.replace(/[\s\-_]/g, '');
+                          const ma = coincideBusquedaEnResguardo(a, t, tc) ? 1 : 0;
+                          const mb = coincideBusquedaEnResguardo(b, t, tc) ? 1 : 0;
+                          return mb - ma;
+                        })
+                        .map((r) => {
+                        const t = busqueda.toLowerCase().trim();
+                        const esCoincidencia = Boolean(t) && coincideBusquedaEnResguardo(r, t, t.replace(/[\s\-_]/g, ''));
                         const nombreItem = getNombreItem(r);
                         const invItem = r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario || 'S/N';
                         const serieItem = r.numeroSeriePdf && r.numeroSeriePdf !== 'S/S'
@@ -1737,7 +1814,7 @@ function Resguardos() {
                         const folio = String(r.id || 0).padStart(4, '0');
 
                         return (
-                          <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: esCoincidencia ? '#fefce8' : 'transparent' }}>
                             <td style={{ padding: '0.85rem 0.9rem', fontWeight: '700', color: '#691B31', whiteSpace: 'nowrap' }}>
                               #{folio}
                             </td>

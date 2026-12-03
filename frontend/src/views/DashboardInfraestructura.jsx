@@ -6,6 +6,7 @@ import { formatFolio } from '../utils/formatFolio'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
+import VisorFotoModal from '../components/VisorFotoModal'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoInfraestructuraPDF } from '../utils/reporteEjecutivoPdf'
@@ -36,6 +37,7 @@ export default function DashboardInfraestructura() {
   const [incluirImagenes, setIncluirImagenes] = useState(false)
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
+  const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const [inventario, setInventario] = useState([])
   const [mostrarInventario, setMostrarInventario] = useState(false)
@@ -1219,9 +1221,12 @@ export default function DashboardInfraestructura() {
                       {verDetalle.evidencias.map((ev, idx) => (
                         <div key={idx} style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid #E5E7EB' }}>
                           {ev.mimetype?.startsWith('image/') ? (
-                            <a href={`${API_BASE_URL}/uploads/${ev.filepath}`} target="_blank" rel="noreferrer">
-                              <img src={`${API_BASE_URL}/uploads/${ev.filepath}`} alt={`Evidencia ${idx + 1}`} style={{ width: '100%', height: '110px', objectFit: 'cover', display: 'block' }} />
-                            </a>
+                            <img
+                              src={`${API_BASE_URL}/uploads/${ev.filepath}`}
+                              alt={`Evidencia ${idx + 1}`}
+                              onClick={() => setFotoAmpliada({ src: `${API_BASE_URL}/uploads/${ev.filepath}`, alt: `Evidencia ${idx + 1}` })}
+                              style={{ width: '100%', height: '110px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
+                            />
                           ) : (
                             <a href={`${API_BASE_URL}/uploads/${ev.filepath}`} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '110px', backgroundColor: '#F3F4F6', color: '#059669', textDecoration: 'none' }}>
                               <i className="fa-solid fa-file fa-2x"></i>
@@ -1407,6 +1412,12 @@ export default function DashboardInfraestructura() {
         )}
 
       </div>
+
+      <VisorFotoModal
+        src={fotoAmpliada?.src}
+        alt={fotoAmpliada?.alt}
+        onClose={() => setFotoAmpliada(null)}
+      />
     </div>
   )
 }

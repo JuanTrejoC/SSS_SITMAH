@@ -7,6 +7,7 @@ import { formatFolio } from '../utils/formatFolio'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
+import VisorFotoModal from '../components/VisorFotoModal'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoSemaforoPDF } from '../utils/reporteEjecutivoPdf'
@@ -37,6 +38,7 @@ export default function DashboardSemaforos() {
   const [incluirImagenes, setIncluirImagenes] = useState(false)
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
+  const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const [inventario, setInventario] = useState([])
   const [mostrarInventario, setMostrarInventario] = useState(false)
@@ -1179,17 +1181,12 @@ export default function DashboardSemaforos() {
                             maxWidth: '200px', backgroundColor: 'white'
                           }}>
                             {ev.mimetype?.startsWith('image/') ? (
-                              <a
-                                href={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <img
-                                  src={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
-                                  alt={ev.filename}
-                                  style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
-                                />
-                              </a>
+                              <img
+                                src={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
+                                alt={ev.filename}
+                                onClick={() => setFotoAmpliada({ src: `${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`, alt: ev.filename || 'Evidencia fotográfica' })}
+                                style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
+                              />
                             ) : (
                               <a
                                 href={`${API_BASE_URL}/api/evidencias/${ev.id}?token=${user.token}`}
@@ -1549,6 +1546,12 @@ export default function DashboardSemaforos() {
         )}
 
       </div>
+
+      <VisorFotoModal
+        src={fotoAmpliada?.src}
+        alt={fotoAmpliada?.alt}
+        onClose={() => setFotoAmpliada(null)}
+      />
     </div>
   )
 }

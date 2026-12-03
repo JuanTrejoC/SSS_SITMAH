@@ -4,6 +4,7 @@ import { FaCheck, FaCheckCircle, FaCamera, FaSignature, FaTrash, FaCalendarAlt, 
 import { useAuth } from '../context/AuthContext'
 import { notificarCambioReporte } from '../utils/notificacionesLeidas'
 import ModalCamara from './ModalCamara'
+import VisorFotoModal from './VisorFotoModal'
 
 export default function AtencionReporte({ reporte, tipo, user: propUser, onActualizado, apiBaseUrl }) {
   const { user: contextUser } = useAuth() || {}
@@ -21,6 +22,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   const [modoEdicionResuelto, setModoEdicionResuelto] = useState(false)
   const [cambiarFirma, setCambiarFirma] = useState(false)
   const [agregandoFirmaPendiente, setAgregandoFirmaPendiente] = useState(false)
+  const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const pad2 = (n) => String(n).padStart(2, '0')
 
@@ -1123,17 +1125,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
                     maxWidth: '200px', backgroundColor: 'white'
                   }}>
                     {ev.mimetype?.startsWith('image/') ? (
-                      <a
-                        href={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <img
-                          src={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
-                          alt={ev.filename || 'Evidencia de solución'}
-                          style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
-                        />
-                      </a>
+                      <img
+                        src={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
+                        alt={ev.filename || 'Evidencia de solución'}
+                        onClick={() => setFotoAmpliada({ src: `${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`, alt: ev.filename || 'Evidencia de solución' })}
+                        style={{ width: '100%', height: '160px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
+                      />
                     ) : (
                       <a
                         href={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
@@ -1293,6 +1290,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             </div>
           )}
         </div>
+        <VisorFotoModal
+          src={fotoAmpliada?.src}
+          alt={fotoAmpliada?.alt}
+          onClose={() => setFotoAmpliada(null)}
+        />
       </div>
     )
   }
@@ -1478,19 +1480,17 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
                 {fotosSolucionGuardadas.map((ev) => (
-                  <a
+                  <div
                     key={ev.id}
-                    href={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid #A7F3D0', width: '92px', height: '72px', backgroundColor: '#FFFFFF' }}
+                    onClick={() => setFotoAmpliada({ src: `${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`, alt: ev.filename || 'Evidencia guardada' })}
+                    style={{ display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid #A7F3D0', width: '92px', height: '72px', backgroundColor: '#FFFFFF', cursor: 'pointer' }}
                   >
                     <img
                       src={`${apiBaseUrl}/api/evidencias/${ev.id}?token=${currentUser?.token}`}
                       alt={ev.filename || 'Evidencia guardada'}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
-                  </a>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1833,6 +1833,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
           if (cameraInputRef.current) cameraInputRef.current.click()
         }}
         titulo="Tomar Evidencia Fotográfica"
+      />
+
+      <VisorFotoModal
+        src={fotoAmpliada?.src}
+        alt={fotoAmpliada?.alt}
+        onClose={() => setFotoAmpliada(null)}
       />
     </div>
   )
