@@ -48,8 +48,9 @@ export default function PersonalAutocomplete({
     setIsOpen(false);
     setSearch('');
     if (empleado) {
-      if (onChange) onChange(empleado.nombre);
-      if (onSelect) onSelect(empleado);
+      const nombreMayus = String(empleado.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      if (onChange) onChange(nombreMayus);
+      if (onSelect) onSelect({ ...empleado, nombre: nombreMayus });
     } else {
       if (onChange) onChange('');
       if (onSelect) onSelect({ nombre: '', cargo: '', direccion: '' });
@@ -91,7 +92,7 @@ export default function PersonalAutocomplete({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: '0.5rem' }}>
-          {value || placeholder}
+          {value ? String(value).toUpperCase() : placeholder}
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
@@ -194,7 +195,7 @@ export default function PersonalAutocomplete({
                 {search.trim() && (
                   <button
                     type="button"
-                    onClick={() => handleSeleccionar({ nombre: search.trim(), cargo: '', direccion: '' })}
+                    onClick={() => handleSeleccionar({ nombre: search.trim().replace(/\s+/g, ' ').toUpperCase(), cargo: '', direccion: '' })}
                     style={{
                       padding: '0.35rem 0.75rem',
                       backgroundColor: '#691B31',
@@ -205,17 +206,18 @@ export default function PersonalAutocomplete({
                       fontSize: '0.825rem'
                     }}
                   >
-                    Usar "{search.trim()}"
+                    Usar "{search.trim().replace(/\s+/g, ' ').toUpperCase()}"
                   </button>
                 )}
               </div>
             ) : (
               filteredPersonal.map(p => {
-                const isSelected = p.nombre === value;
+                const nombreUpper = String(p.nombre || '').toUpperCase();
+                const isSelected = nombreUpper === String(value || '').trim().toUpperCase();
                 return (
                   <div
                     key={p.nombre}
-                    onClick={() => handleSeleccionar(p)}
+                    onClick={() => handleSeleccionar({ ...p, nombre: nombreUpper })}
                     style={{
                       padding: '0.65rem 1rem',
                       cursor: 'pointer',
@@ -233,7 +235,7 @@ export default function PersonalAutocomplete({
                       if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
                     }}
                   >
-                    {p.nombre}
+                    {nombreUpper}
                   </div>
                 );
               })

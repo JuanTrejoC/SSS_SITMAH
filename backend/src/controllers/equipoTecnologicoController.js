@@ -252,6 +252,10 @@ const crearEquipo = async (req, res) => {
       detalles
     } = req.body;
 
+    const responsableNorm = typeof responsable === 'string' && responsable.trim()
+      ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+      : null;
+
     if (!tipo) {
       return res.status(400).json({ ok: false, error: 'El tipo de equipo es obligatorio.' });
     }
@@ -291,7 +295,7 @@ const crearEquipo = async (req, res) => {
             numeroSerie: numeroSerie ? numeroSerie.trim() : null,
             marca: marca || null,
             modelo: modelo || null,
-            responsable: responsable || null,
+            responsable: responsableNorm,
             cargoResponsable: cargoResponsable || null,
             areaUbicacion: areaUbicacion || null,
             direccion: direccion || null,
@@ -318,7 +322,7 @@ const crearEquipo = async (req, res) => {
         numeroSerie: numeroSerie || null,
         marca: marca || null,
         modelo: modelo || null,
-        responsable: responsable || null,
+        responsable: responsableNorm,
         cargoResponsable: cargoResponsable || null,
         areaUbicacion: areaUbicacion || null,
         direccion: direccion || null,
@@ -331,7 +335,7 @@ const crearEquipo = async (req, res) => {
     let detallesLimpios = await procesarPerifericosDeDetalles(
       detalles || {},
       nuevoEquipo.id,
-      responsable,
+      responsableNorm,
       cargoResponsable,
       areaUbicacion,
       direccion,
@@ -407,13 +411,17 @@ const actualizarEquipo = async (req, res) => {
       }
     }
 
+    const responsableActNorm = typeof responsable === 'string' && responsable.trim()
+      ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+      : null;
+
     const datosActualizar = {
       tipo,
       numeroInventario: invLimpio,
       numeroSerie: numeroSerie || null,
       marca: marca || null,
       modelo: modelo || null,
-      responsable: responsable || null,
+      responsable: responsableActNorm,
       cargoResponsable: cargoResponsable || null,
       areaUbicacion: areaUbicacion || null,
       direccion: direccion || null,
@@ -454,7 +462,7 @@ const actualizarEquipo = async (req, res) => {
     let detallesLimpios = await procesarPerifericosDeDetalles(
       detalles || {},
       equipoActualizado.id,
-      responsable,
+      responsableActNorm,
       cargoResponsable,
       areaUbicacion,
       direccion,
@@ -534,6 +542,9 @@ const eliminarEquipo = async (req, res) => {
 async function procesarPerifericosDeDetalles(detalles, equipoPrincipalId, responsable, cargoResponsable, areaUbicacion, direccion, procedencia) {
   if (!detalles || typeof detalles !== 'object') return detalles;
 
+  const responsableNorm = typeof responsable === 'string' && responsable.trim()
+    ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    : null;
   const nuevosDetalles = { ...detalles };
   const perifericosAcrear = [];
 
@@ -591,7 +602,7 @@ async function procesarPerifericosDeDetalles(detalles, equipoPrincipalId, respon
             modelo: modelo !== undefined ? (modelo && modelo.trim() !== '' ? String(modelo) : null) : existente.modelo,
             numeroSerie: serie !== undefined ? (serie && serie.trim() !== '' ? String(serie) : null) : existente.numeroSerie,
             numeroInventario: finalInventario || null,
-            responsable: responsable || null,
+            responsable: responsableNorm,
             cargoResponsable: cargoResponsable || null,
             areaUbicacion: areaUbicacion || null,
             direccion: direccion || null,
@@ -783,7 +794,7 @@ async function procesarPerifericosDeDetalles(detalles, equipoPrincipalId, respon
         modelo: p.modelo && p.modelo.trim() !== '' ? String(p.modelo) : null,
         numeroSerie: p.serie && p.serie.trim() !== '' ? String(p.serie) : null,
         numeroInventario: finalInventario,
-        responsable: responsable || null,
+        responsable: responsableNorm,
         cargoResponsable: cargoResponsable || null,
         areaUbicacion: areaUbicacion || null,
         direccion: direccion || null,

@@ -572,13 +572,14 @@ export default function FormSemaforos({ usuarioActual }) {
                   placeholder="Nombre completo de quien reporta"
                   value={formData.jefe_turno}
                   onChange={(e) => {
-                    const v = soloLetrasYNombres(e.target.value)
+                    const v = soloLetrasYNombres(e.target.value).toUpperCase()
                     setFormData({ ...formData, jefe_turno: v })
                     validarCampo('jefe_turno', v)
                   }}
                   className="premium-input"
                   style={{
-                    border: `1.5px solid ${getBorderColor('jefe_turno')}`
+                    border: `1.5px solid ${getBorderColor('jefe_turno')}`,
+                    textTransform: 'uppercase'
                   }}
                 />
                 {errores.jefe_turno && <span style={{ color: '#EF4444', fontSize: '0.775rem', marginTop: '0.25rem', display: 'block' }}>{errores.jefe_turno}</span>}

@@ -408,6 +408,10 @@ async function crearEquipoTecnologico(req, res) {
     }
   }
 
+  const responsableNorm = typeof data.responsable === 'string' && data.responsable.trim()
+    ? data.responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    : null;
+
   let equipo = await prisma.equipoTecnologico.create({
     data: {
       tipo: data.tipo,
@@ -415,7 +419,7 @@ async function crearEquipoTecnologico(req, res) {
       numeroSerie: data.numeroSerie || null,
       marca: data.marca || null,
       modelo: data.modelo || null,
-      responsable: data.responsable || null,
+      responsable: responsableNorm,
       cargoResponsable: data.cargoResponsable || null,
       areaUbicacion: data.areaUbicacion || null,
       procedencia: data.procedencia || null,
@@ -427,7 +431,7 @@ async function crearEquipoTecnologico(req, res) {
   const detallesLimpios = await procesarPerifericosDeDetalles(
     data.detalles,
     equipo.id,
-    data.responsable,
+    responsableNorm,
     data.cargoResponsable,
     data.areaUbicacion,
     data.direccion,
@@ -519,6 +523,10 @@ async function actualizarEquipoTecnologico(req, res) {
     }
   }
 
+  const responsableActNorm = typeof data.responsable === 'string' && data.responsable.trim()
+    ? data.responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    : null;
+
   let equipo = await prisma.equipoTecnologico.update({
     where: { id },
     data: {
@@ -527,7 +535,7 @@ async function actualizarEquipoTecnologico(req, res) {
       numeroSerie: data.numeroSerie || null,
       marca: data.marca || null,
       modelo: data.modelo || null,
-      responsable: data.responsable || null,
+      responsable: responsableActNorm,
       cargoResponsable: data.cargoResponsable || null,
       areaUbicacion: data.areaUbicacion || null,
       procedencia: data.procedencia || null,
@@ -539,7 +547,7 @@ async function actualizarEquipoTecnologico(req, res) {
   const detallesLimpios = await procesarPerifericosDeDetalles(
     data.detalles,
     equipo.id,
-    data.responsable,
+    responsableActNorm,
     data.cargoResponsable,
     data.areaUbicacion,
     data.direccion,
@@ -1862,7 +1870,7 @@ async function crearMobiliario(req, res) {
       subdireccion: data.subdireccion || '',
       area: data.area || '',
       cargo: data.cargo || null,
-      nombreResguardante: data.nombreResguardante,
+      nombreResguardante: data.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
     },
   });
 
@@ -1908,7 +1916,7 @@ async function actualizarMobiliario(req, res) {
       subdireccion: data.subdireccion || '',
       area: data.area || '',
       cargo: data.cargo || null,
-      nombreResguardante: data.nombreResguardante,
+      nombreResguardante: data.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
     },
   });
 

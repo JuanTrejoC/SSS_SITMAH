@@ -62,7 +62,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteSemaforo.create({
     data: {
       folio,
-      jefeTurno: data.jefe_turno,
+      jefeTurno: data.jefe_turno.trim().replace(/\s+/g, ' ').toUpperCase(),
       origen: data.origen || null,
       estacionId: resolvedEstacionId,
       cruceroId: data.crucero_id,
@@ -521,7 +521,7 @@ async function modificarResuelto(req, res) {
     modificadoAt: new Date(),
   };
 
-  if (jefe_turno !== undefined) data.jefeTurno = jefe_turno;
+  if (jefe_turno !== undefined) data.jefeTurno = jefe_turno.trim().replace(/\s+/g, ' ').toUpperCase();
   if (origen !== undefined) data.origen = origen;
   if (crucero_id !== undefined) data.cruceroId = crucero_id;
   if (tipo_falla_id !== undefined) data.tipoFallaId = tipo_falla_id;
@@ -553,6 +553,37 @@ async function modificarResuelto(req, res) {
   ok(res, reporte);
 }
 
+async function agregarFirma(req, res) {
+  const id = Number(req.params.id);
+  const firma = typeof req.body?.firma_satisfaccion === 'string' ? req.body.firma_satisfaccion.trim() : '';
+  if (!firma) {
+    return fail(res, 'Debes capturar una firma de conformidad válida.', 400);
+  }
+
+  const actual = await prisma.reporteSemaforo.findUnique({ where: { id } });
+  if (!actual) return fail(res, 'Reporte no encontrado', 404);
+  if (actual.firmaSatisfaccion && actual.firmaSatisfaccion.trim()) {
+    return fail(res, 'Este reporte ya cuenta con firma de conformidad registrada.', 400);
+  }
+
+  const reporte = await prisma.reporteSemaforo.update({
+    where: { id },
+    data: { firmaSatisfaccion: firma },
+    include: includeDetalle
+  });
+
+  await registrarHistorial({
+    usuarioId: req.usuario.id,
+    tipoReporte: 'semaforo',
+    reporteId: id,
+    estadoAnterior: actual.estado,
+    estadoNuevo: actual.estado,
+    comentario: `Firma de conformidad agregada por ${req.usuario.nombre || req.usuario.username}`,
+  });
+
+  ok(res, reporte);
+}
+
 module.exports = {
   crear,
   resumen,
@@ -560,6 +591,7 @@ module.exports = {
   obtener,
   cambiarEstado,
   modificarResuelto,
+  agregarFirma,
   eliminar,
   exportar,
   asignarPieza,

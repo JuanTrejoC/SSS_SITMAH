@@ -2,13 +2,40 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FaClipboardCheck, FaPlus, FaSearch, FaFileWord, FaCheck,
   FaCouch, FaDesktop, FaTrafficLight, FaChevronDown, FaTimes, FaUpload,
-  FaDownload, FaUndo, FaTrashAlt, FaExchangeAlt, FaFilePdf, FaEye
+  FaDownload, FaUndo, FaTrashAlt, FaExchangeAlt, FaFilePdf, FaEye, FaFolderOpen
 } from 'react-icons/fa';
 import Swal from 'sweetalert2';
 import { useAuth } from '../context/AuthContext';
-import { generarResguardoDocx } from '../utils/resguardoDocx';
+import { generarResguardoDocx, generarResguardoConsolidadoDocx } from '../utils/resguardoDocx';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
-import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH } from '../data/personalSitmah';
+import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH, PERSONAL_SITMAH } from '../data/personalSitmah';
+
+const normalizarClavePersona = (txt) =>
+  String(txt || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const formatearAreaCorta = (txt) => {
+  const s = String(txt || '').trim();
+  if (!s) return '';
+  if (s === s.toUpperCase() && s.length > 6) {
+    const minus = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'en', 'a', 'para', 'por']);
+    const siglas = new Set(['ti', 'sitmah', 'ccgo', 'rh', 'oic']);
+    return s
+      .toLowerCase()
+      .split(/\s+/)
+      .map((w, i) => {
+        if (siglas.has(w)) return w.toUpperCase();
+        if (i > 0 && minus.has(w)) return w;
+        return w.charAt(0).toUpperCase() + w.slice(1);
+      })
+      .join(' ');
+  }
+  return s;
+};
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -439,7 +466,12 @@ function Resguardos() {
   const [cargos, setCargos] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
-  const [filtroFirma, setFiltroFirma] = useState('todos');
+  const [categoriaTab, setCategoriaTab] = useState('tecnologico'); // 'tecnologico' | 'mobiliario'
+  const [filtroPersonal, setFiltroPersonal] = useState('todos'); // 'todos' | 'con_bienes' | 'firmados' | 'pendientes'
+  const [personaExpedienteClave, setPersonaExpedienteClave] = useState(null);
+  const [modalSubirPersona, setModalSubirPersona] = useState(null);
+  const [destinoSubirPdf, setDestinoSubirPdf] = useState('__ALL__');
+  const [modalPdfPersona, setModalPdfPersona] = useState(null);
   const [subiendoId, setSubiendoId] = useState(null);
   const inputFirmadoRef = useRef(null);
   const resguardoSubirRef = useRef(null);
@@ -471,7 +503,7 @@ function Resguardos() {
         const key = r.nombreResguardante.trim().toLowerCase();
         if (!mapa.has(key)) {
           mapa.set(key, {
-            nombre: r.nombreResguardante.trim(),
+            nombre: r.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
             cargo: r.cargo || '',
             direccion: r.direccion || r.area || ''
           });
@@ -485,7 +517,7 @@ function Resguardos() {
         const key = nombre.trim().toLowerCase();
         if (!mapa.has(key)) {
           mapa.set(key, {
-            nombre: nombre.trim(),
+            nombre: nombre.trim().replace(/\s+/g, ' ').toUpperCase(),
             cargo: i.cargo || i.cargoResponsable || '',
             direccion: i.direccion || i.areaUbicacion || ''
           });
@@ -692,46 +724,57 @@ function Resguardos() {
       if (e.key === 'Escape' || e.keyCode === 27) {
         if (document.querySelector('.swal2-container')) return;
         if (modalAbierto) {
-          cerrarModal();
+          setModalAbierto(false);
+          return;
+        }
+        if (modalSubirPersona) {
+          setModalSubirPersona(null);
+          return;
+        }
+        if (modalPdfPersona) {
+          setModalPdfPersona(null);
+          return;
+        }
+        if (personaExpedienteClave) {
+          setPersonaExpedienteClave(null);
           return;
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalAbierto]);
+  }, [modalAbierto, modalSubirPersona, modalPdfPersona, personaExpedienteClave]);
 
-  const abrirNuevoResguardo = () => {
+  const abrirNuevoResguardo = (personaPrefill = null, categoriaForzada = null) => {
+    const cat = categoriaForzada || categoriaTab;
+    const esMob = cat === 'mobiliario';
+    const tipoOpc = esMob ? 'mobiliario' : 'ti';
     setForm({
-      tipoOpcion: 'mobiliario',
-      tipoInventario: 'mobiliario',
+      tipoOpcion: tipoOpc,
+      tipoInventario: esMob ? 'mobiliario' : 'tecnologico',
       itemId: '',
-      nombreResguardante: '',
-      cargo: '',
-      direccion: '',
-      area: '',
+      nombreResguardante: personaPrefill?.nombre || '',
+      cargo: personaPrefill?.cargo || '',
+      direccion: personaPrefill?.direccion || '',
+      area: personaPrefill?.direccion || '',
       observaciones: '',
       descripcionPdf: '',
       numeroSeriePdf: ''
     });
-    cargarItemsDisponibles('mobiliario');
+    cargarItemsDisponibles(tipoOpc);
     setModalAbierto(true);
   };
 
   const handleOpcionChange = (e) => {
     const newVal = e.target.value;
-    setForm({
-      ...form,
+    setForm(prev => ({
+      ...prev,
       tipoOpcion: newVal,
       itemId: '',
       tipoInventario: '',
       descripcionPdf: '',
-      numeroSeriePdf: '',
-      nombreResguardante: '',
-      cargo: '',
-      direccion: '',
-      area: ''
-    });
+      numeroSeriePdf: ''
+    }));
     cargarItemsDisponibles(newVal);
   };
 
@@ -795,6 +838,7 @@ function Resguardos() {
         },
         body: JSON.stringify({
           ...form,
+          nombreResguardante: form.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
           area: form.direccion || form.area || 'General'
         })
       });
@@ -878,7 +922,15 @@ function Resguardos() {
   };
 
   const getNombreItem = (r) => {
-    if (r.tipoInventario === 'mobiliario' && r.mobiliario) return `${r.mobiliario.bien} - ${r.mobiliario.numeroInventario || ''}`;
+    const limpiar = (txt) => {
+      const s = String(txt || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!s) return '';
+      const cap = s.charAt(0).toUpperCase() + s.slice(1);
+      return cap.replace(/\bwi-?fi\b/gi, 'Wi-Fi');
+    };
+    if (r.tipoInventario === 'mobiliario' && r.mobiliario) {
+      return [limpiar(r.mobiliario.bien), r.mobiliario.numeroInventario].filter(Boolean).join(' - ');
+    }
     if (r.tipoInventario === 'tecnologico' && r.equipoTecnologico) {
       const eq = r.equipoTecnologico;
       const esOtro = (eq.tipo || '').toLowerCase() === 'otro';
@@ -886,90 +938,16 @@ function Resguardos() {
       const nombreReal = esOtro
         ? ((typeof det === 'object' && det) ? (det.nombre || det.nombreEquipo || det.especificarTipo || '') : '') || eq.modelo || 'Equipo Especial'
         : eq.tipo;
-      return `${nombreReal} - ${eq.numeroInventario || eq.marca || eq.modelo || ''}`;
+      return [limpiar(nombreReal), eq.numeroInventario || eq.marca || eq.modelo].filter(Boolean).join(' - ');
     }
-    if (r.tipoInventario === 'existencia' && r.existencia) return `${r.existencia.nombre} - ${r.existencia.marca || ''}`;
-    if (r.tipoInventario === 'semaforos' && r.controladorSemaforo) return `Controlador ${r.controladorSemaforo.modelo}`;
+    if (r.tipoInventario === 'existencia' && r.existencia) {
+      return [limpiar(r.existencia.nombre), r.existencia.marca].filter(Boolean).join(' - ');
+    }
+    if (r.tipoInventario === 'semaforos' && r.controladorSemaforo) {
+      return `Controlador ${r.controladorSemaforo.modelo || ''}`.trim();
+    }
     return 'Desconocido';
   };
-
-  const resguardosFiltrados = useMemo(() => {
-    const base = resguardos.filter(r =>
-      filtroFirma === 'firmados' ? !!r.archivoFirmado : filtroFirma === 'pendientes' ? !r.archivoFirmado : true
-    );
-    if (!busqueda.trim()) return base;
-    const term = busqueda.toLowerCase().trim();
-
-    return base.filter(r => {
-
-
-
-
-      const nombreItem = getNombreItem(r).toLowerCase();
-      const nombre = (r.nombreResguardante || '').toLowerCase();
-      const cargo = (r.cargo || '').toLowerCase();
-      const direccion = (r.direccion || r.area || '').toLowerCase();
-      const tipo = (r.tipoInventario || '').toLowerCase();
-      const estado = (r.estado || '').toLowerCase();
-      const descPdf = (r.descripcionPdf || '').toLowerCase();
-      const seriePdf = (r.numeroSeriePdf || '').toLowerCase();
-      const obs = (r.observaciones || '').toLowerCase();
-
-      // Mobiliario
-      const mobBien = (r.mobiliario?.bien || '').toLowerCase();
-      const mobInv = (r.mobiliario?.numeroInventario || '').toLowerCase();
-      const mobSerie = (r.mobiliario?.numeroSerie || '').toLowerCase();
-      const mobDesc = (r.mobiliario?.descripcion || '').toLowerCase();
-
-      // Equipo Tecnológico
-      const tecTipo = (r.equipoTecnologico?.tipo || '').toLowerCase();
-      const tecMarca = (r.equipoTecnologico?.marca || '').toLowerCase();
-      const tecModelo = (r.equipoTecnologico?.modelo || '').toLowerCase();
-      const tecInv = (r.equipoTecnologico?.numeroInventario || '').toLowerCase();
-      const tecSerie = (r.equipoTecnologico?.numeroSerie || '').toLowerCase();
-      const tecComp = (r.equipoTecnologico?.componentes || []).map(c => `${c.tipo || ''} ${c.marca || ''} ${c.modelo || ''} ${c.numeroInventario || ''} ${c.numeroSerie || ''}`).join(' ').toLowerCase();
-
-      // Existencia / Herramienta
-      const exNombre = (r.existencia?.nombre || '').toLowerCase();
-      const exMarca = (r.existencia?.marca || '').toLowerCase();
-      const exModelo = (r.existencia?.modelo || '').toLowerCase();
-      const exInv = (r.existencia?.numeroInventario || '').toLowerCase();
-      const exSerie = (r.existencia?.numeroSerie || '').toLowerCase();
-
-      // Semáforos
-      const semModelo = (r.controladorSemaforo?.modelo || '').toLowerCase();
-      const semMarca = (r.controladorSemaforo?.marca || '').toLowerCase();
-
-      return (
-        nombreItem.includes(term) ||
-        nombre.includes(term) ||
-        cargo.includes(term) ||
-        direccion.includes(term) ||
-        tipo.includes(term) ||
-        estado.includes(term) ||
-        descPdf.includes(term) ||
-        seriePdf.includes(term) ||
-        obs.includes(term) ||
-        mobBien.includes(term) ||
-        mobInv.includes(term) ||
-        mobSerie.includes(term) ||
-        mobDesc.includes(term) ||
-        tecTipo.includes(term) ||
-        tecMarca.includes(term) ||
-        tecModelo.includes(term) ||
-        tecInv.includes(term) ||
-        tecSerie.includes(term) ||
-        tecComp.includes(term) ||
-        exNombre.includes(term) ||
-        exMarca.includes(term) ||
-        exModelo.includes(term) ||
-        exInv.includes(term) ||
-        exSerie.includes(term) ||
-        semModelo.includes(term) ||
-        semMarca.includes(term)
-      );
-    });
-  }, [resguardos, busqueda, filtroFirma]);
 
   const tokenUrl = user?.token ? encodeURIComponent(user.token) : '';
   const urlFirmado = (r) => `${API_BASE_URL}/api/resguardos/${r.id}/firmado?token=${tokenUrl}&v=${r.fechaFirmado ? new Date(r.fechaFirmado).getTime() : 0}`;
@@ -981,16 +959,40 @@ function Resguardos() {
     );
   };
 
-  const elegirArchivoFirmado = (id) => {
-    resguardoSubirRef.current = id;
+  const elegirArchivoFirmado = (ids) => {
+    resguardoSubirRef.current = Array.isArray(ids) ? ids : [ids];
     inputFirmadoRef.current?.click();
+  };
+
+  const elegirArchivoFirmadoPersona = (persona) => {
+    const activos = persona?.activos || [];
+    if (activos.length === 0) return;
+
+    if (activos.length === 1) {
+      elegirArchivoFirmado(activos[0].id);
+      return;
+    }
+
+    setDestinoSubirPdf('__ALL__');
+    setModalSubirPersona(persona);
+  };
+
+  const confirmarSubirDesdeModal = () => {
+    if (!modalSubirPersona) return;
+    const activos = modalSubirPersona.activos || [];
+    const ids = destinoSubirPdf === '__ALL__'
+      ? activos.map(r => r.id)
+      : [Number(destinoSubirPdf)];
+    setModalSubirPersona(null);
+    elegirArchivoFirmado(ids);
   };
 
   const subirFirmado = async (e) => {
     const archivo = e.target.files?.[0];
-    const id = resguardoSubirRef.current;
+    const idsRaw = resguardoSubirRef.current;
+    const ids = Array.isArray(idsRaw) ? idsRaw : (idsRaw ? [idsRaw] : []);
     e.target.value = '';
-    if (!archivo || !id) return;
+    if (!archivo || ids.length === 0) return;
 
     const esPdfFile = archivo.type === 'application/pdf' || archivo.name.toLowerCase().endsWith('.pdf');
     if (!esPdfFile) {
@@ -1000,19 +1002,28 @@ function Resguardos() {
       return Swal.fire('Archivo muy pesado', 'El tamaño máximo permitido es de 25 MB.', 'warning');
     }
 
-    setSubiendoId(id);
+    setSubiendoId(ids[0]);
     try {
-      const fd = new FormData();
-      fd.append('archivo', archivo);
-      const res = await fetch(`${API_BASE_URL}/api/resguardos/${id}/firmado`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${user.token}` },
-        body: fd
+      const actualizados = new Map();
+      for (const id of ids) {
+        const fd = new FormData();
+        fd.append('archivo', archivo);
+        const res = await fetch(`${API_BASE_URL}/api/resguardos/${id}/firmado`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${user.token}` },
+          body: fd
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error || 'No se pudo subir el archivo PDF');
+        actualizados.set(id, json.data);
+      }
+      setResguardos(prev => prev.map(r => (actualizados.has(r.id) ? { ...r, ...actualizados.get(r.id) } : r)));
+      Swal.fire({
+        icon: 'success',
+        title: ids.length > 1 ? `PDF firmado guardado en ${ids.length} resguardos` : 'PDF firmado guardado',
+        timer: 1600,
+        showConfirmButton: false
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'No se pudo subir el archivo PDF');
-      setResguardos(prev => prev.map(r => (r.id === id ? { ...r, ...json.data } : r)));
-      Swal.fire({ icon: 'success', title: 'PDF firmado guardado', timer: 1500, showConfirmButton: false });
     } catch (err) {
       Swal.fire('Error', err.message || 'No se pudo subir el archivo', 'error');
     } finally {
@@ -1117,58 +1128,254 @@ function Resguardos() {
     }
   };
 
+  const exportarDocxConsolidado = async (persona, listaActivos) => {
+    if (!listaActivos || listaActivos.length === 0) {
+      return Swal.fire('Sin bienes activos', 'Esta persona no tiene bienes activos asignados para generar el Word.', 'info');
+    }
+    try {
+      Swal.fire({
+        title: 'Generando Resguardo Consolidado...',
+        text: `Compilando ${listaActivos.length} ${listaActivos.length === 1 ? 'bien' : 'bienes'} en formato oficial SITMAH...`,
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      });
+      await generarResguardoConsolidadoDocx(persona, listaActivos);
+      Swal.close();
+    } catch (err) {
+      console.error('Error al generar Word consolidado:', err);
+      Swal.fire('Error Word', err.message || 'Error al exportar Word consolidado', 'error');
+    }
+  };
+
+  // Directorio unificado de todo el personal SITMAH separado en Tecnológicos y Mobiliario
+  const directorioPersonal = useMemo(() => {
+    const mapa = new Map();
+
+    (PERSONAL_SITMAH || []).forEach((emp) => {
+      const clave = normalizarClavePersona(emp.nombre);
+      if (!clave || mapa.has(clave)) return;
+      mapa.set(clave, {
+        clave,
+        nombre: String(emp.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase(),
+        cargo: emp.cargo || '',
+        direccion: emp.direccion || '',
+        areaFuncional: emp.areaFuncional || '',
+        enCatalogo: true,
+        resguardos: []
+      });
+    });
+
+    (resguardos || []).forEach((r) => {
+      const nombre = (r.nombreResguardante || '').trim().replace(/\s+/g, ' ');
+      const clave = normalizarClavePersona(nombre || 'sin asignar');
+      if (!clave) return;
+      if (!mapa.has(clave)) {
+        mapa.set(clave, {
+          clave,
+          nombre: (nombre || 'SIN ASIGNAR').toUpperCase(),
+          cargo: r.cargo || '',
+          direccion: r.direccion || r.area || '',
+          areaFuncional: '',
+          enCatalogo: false,
+          resguardos: []
+        });
+      }
+      const entry = mapa.get(clave);
+      entry.resguardos.push(r);
+      if (!entry.cargo && r.cargo) entry.cargo = r.cargo;
+      if (!entry.direccion && (r.direccion || r.area)) entry.direccion = r.direccion || r.area;
+    });
+
+    return Array.from(mapa.values())
+      .map((p) => {
+        const resTec = p.resguardos.filter(r => r.tipoInventario !== 'mobiliario');
+        const resMob = p.resguardos.filter(r => r.tipoInventario === 'mobiliario');
+
+        const activosTec = resTec.filter(r => (r.estado || 'Activo') === 'Activo');
+        const devueltosTec = resTec.filter(r => r.estado === 'Devuelto');
+        const activosMob = resMob.filter(r => (r.estado || 'Activo') === 'Activo');
+        const devueltosMob = resMob.filter(r => r.estado === 'Devuelto');
+
+        const activos = categoriaTab === 'mobiliario' ? activosMob : activosTec;
+        const devueltos = categoriaTab === 'mobiliario' ? devueltosMob : devueltosTec;
+        const resguardosCat = categoriaTab === 'mobiliario' ? resMob : resTec;
+
+        const firmados = activos.filter(r => !!r.archivoFirmado).length;
+        const sinFirma = activos.length - firmados;
+
+        return {
+          ...p,
+          resguardosCat,
+          activos,
+          devueltos,
+          activosTec,
+          devueltosTec,
+          activosMob,
+          devueltosMob,
+          firmados,
+          sinFirma
+        };
+      })
+      .sort((a, b) => {
+        if (b.activos.length !== a.activos.length) return b.activos.length - a.activos.length;
+        return a.nombre.localeCompare(b.nombre, 'es');
+      });
+  }, [resguardos, categoriaTab]);
+
+  const personalFiltrado = useMemo(() => {
+    const term = busqueda.toLowerCase().trim();
+    const termNorm = normalizarClavePersona(busqueda);
+
+    return directorioPersonal.filter((p) => {
+      if (filtroPersonal === 'con_bienes' && p.activos.length === 0) return false;
+      if (filtroPersonal === 'firmados' && !(p.activos.length > 0 && p.sinFirma === 0)) return false;
+      if (filtroPersonal === 'pendientes' && p.sinFirma === 0) return false;
+
+      if (!term) return true;
+
+      if (
+        normalizarClavePersona(p.nombre).includes(termNorm) ||
+        normalizarClavePersona(p.cargo).includes(termNorm) ||
+        normalizarClavePersona(p.direccion).includes(termNorm) ||
+        normalizarClavePersona(p.areaFuncional).includes(termNorm)
+      ) {
+        return true;
+      }
+
+      return p.resguardosCat.some((r) => {
+        const nombreItem = getNombreItem(r).toLowerCase();
+        const inv = (r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario || '').toLowerCase();
+        const serie = (r.numeroSeriePdf || r.mobiliario?.numeroSerie || r.equipoTecnologico?.numeroSerie || r.existencia?.numeroSerie || '').toLowerCase();
+        const folio = String(r.id || '').padStart(4, '0');
+        return nombreItem.includes(term) || inv.includes(term) || serie.includes(term) || folio.includes(term);
+      });
+    });
+  }, [directorioPersonal, filtroPersonal, busqueda]);
+
+  const personaExpediente = useMemo(() => {
+    if (!personaExpedienteClave) return null;
+    return directorioPersonal.find(p => p.clave === personaExpedienteClave) || null;
+  }, [directorioPersonal, personaExpedienteClave]);
+
+  const conteosCategoria = useMemo(() => {
+    const activos = (resguardos || []).filter(r => (r.estado || 'Activo') === 'Activo');
+    const tecnologicos = activos.filter(r => r.tipoInventario !== 'mobiliario').length;
+    const mobiliario = activos.filter(r => r.tipoInventario === 'mobiliario').length;
+    return { tecnologicos, mobiliario };
+  }, [resguardos]);
+
   return (
-    <main style={{ padding: '2.5rem', flex: 1, backgroundColor: '#f8fafc', overflowY: 'auto', minHeight: '800px', boxSizing: 'border-box' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
+    <main style={{ padding: '2.25rem 2.5rem', flex: 1, backgroundColor: '#f8fafc', overflowY: 'auto', minHeight: '800px', boxSizing: 'border-box' }}>
+      <input ref={inputFirmadoRef} type="file" accept="application/pdf,.pdf" onChange={subirFirmado} style={{ display: 'none' }} />
+
+      {/* Encabezado limpio y sencillo */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 800, color: '#691B31', margin: 0, display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <FaClipboardCheck /> Resguardos
           </h1>
-          <p style={{ color: '#6F7271', margin: '0.5rem 0 0', fontSize: '1rem' }}>
+          <p style={{ color: '#6F7271', margin: '0.4rem 0 0', fontSize: '0.98rem' }}>
             Gestión de préstamos y asignaciones de dispositivos y mobiliario con exportación de documentos oficiales.
           </p>
         </div>
         <button
-          onClick={abrirNuevoResguardo}
+          type="button"
+          onClick={() => abrirNuevoResguardo()}
           style={{
             display: 'flex', alignItems: 'center', gap: '0.5rem',
             backgroundColor: '#BC955B', color: 'white',
-            border: 'none', padding: '0.75rem 1.5rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer',
-            boxShadow: '0 4px 6px rgba(188,149,91,0.25)', transition: 'all 0.2s', fontSize: '1rem'
+            border: 'none', padding: '0.75rem 1.45rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer',
+            boxShadow: '0 4px 6px rgba(188,149,91,0.25)', transition: 'all 0.2s', fontSize: '0.95rem', whiteSpace: 'nowrap'
           }}
-          onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'}
+          onMouseOver={e => e.currentTarget.style.transform = 'translateY(-1px)'}
           onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}
         >
           <FaPlus /> Nuevo Resguardo
         </button>
       </div>
 
-      {/* Barra de búsqueda y filtros estilo Inventario */}
-      <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', flexWrap: 'wrap', alignItems: 'center' }}>
-        <input ref={inputFirmadoRef} type="file" accept="application/pdf,.pdf" onChange={subirFirmado} style={{ display: 'none' }} />
+      {/* Pestañas de categoría estilo barra inferior */}
+      <div style={{ display: 'flex', gap: '0.25rem', borderBottom: '2px solid #e2e8f0', marginBottom: '1.25rem' }}>
+        <button
+          type="button"
+          onClick={() => setCategoriaTab('tecnologico')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.65rem 1.2rem',
+            background: 'none',
+            border: 'none',
+            borderBottom: categoriaTab === 'tecnologico' ? '3px solid #691B31' : '3px solid transparent',
+            marginBottom: '-2px',
+            fontSize: '0.92rem',
+            fontWeight: categoriaTab === 'tecnologico' ? '700' : '600',
+            color: categoriaTab === 'tecnologico' ? '#691B31' : '#64748b',
+            cursor: 'pointer',
+            outline: 'none'
+          }}
+        >
+          <FaDesktop size={14} /> Tecnológicos ({conteosCategoria.tecnologicos})
+        </button>
+        <button
+          type="button"
+          onClick={() => setCategoriaTab('mobiliario')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.65rem 1.2rem',
+            background: 'none',
+            border: 'none',
+            borderBottom: categoriaTab === 'mobiliario' ? '3px solid #691B31' : '3px solid transparent',
+            marginBottom: '-2px',
+            fontSize: '0.92rem',
+            fontWeight: categoriaTab === 'mobiliario' ? '700' : '600',
+            color: categoriaTab === 'mobiliario' ? '#691B31' : '#64748b',
+            cursor: 'pointer',
+            outline: 'none'
+          }}
+        >
+          <FaCouch size={14} /> Mobiliario ({conteosCategoria.mobiliario})
+        </button>
+      </div>
+
+      {/* Buscador y filtros sencillos (igual a tu diseño) */}
+      <div style={{ display: 'flex', gap: '0.85rem', marginBottom: '1.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
         <input
           type="text"
-          placeholder="Buscar en todos los campos (bien, responsable, inventario, serie, cargo)..."
+          placeholder={
+            categoriaTab === 'mobiliario'
+              ? 'Buscar en todos los campos (personal, mueble, inventario, serie, cargo, dirección)...'
+              : 'Buscar en todos los campos (personal, equipo, inventario, serie, cargo, dirección)...'
+          }
           value={busqueda}
           onChange={e => setBusqueda(e.target.value)}
-          style={{ padding: '0.75rem 1.25rem', border: '1px solid #CBD5E1', borderRadius: '8px', flex: 1, minWidth: '300px', fontSize: '1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', backgroundColor: 'white' }}
+          style={{ padding: '0.75rem 1.15rem', border: '1px solid #CBD5E1', borderRadius: '8px', flex: 1, minWidth: '280px', fontSize: '0.94rem', boxShadow: '0 1px 2px rgba(0,0,0,0.04)', backgroundColor: 'white', outlineColor: '#691B31' }}
         />
-        <div style={{ display: 'flex', gap: '0.35rem', backgroundColor: 'white', padding: '0.35rem', borderRadius: '8px', border: '1px solid #CBD5E1', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-          {[['todos', 'Todos'], ['firmados', 'Con firma'], ['pendientes', 'Sin firma']].map(([valor, etiqueta]) => (
+
+        <div style={{ display: 'flex', gap: '0.3rem', backgroundColor: 'white', padding: '0.32rem', borderRadius: '8px', border: '1px solid #CBD5E1', boxShadow: '0 1px 2px rgba(0,0,0,0.04)', flexWrap: 'wrap' }}>
+          {[
+            ['todos', 'Todos'],
+            ['con_bienes', 'Con bienes'],
+            ['firmados', 'Con firma'],
+            ['pendientes', 'Sin firma']
+          ].map(([valor, etiqueta]) => (
             <button
               key={valor}
               type="button"
-              onClick={() => setFiltroFirma(valor)}
+              onClick={() => setFiltroPersonal(valor)}
               style={{
-                padding: '0.45rem 1rem',
+                padding: '0.45rem 0.95rem',
                 borderRadius: '6px',
-                fontSize: '0.85rem',
+                fontSize: '0.84rem',
                 fontWeight: '600',
                 cursor: 'pointer',
                 border: 'none',
-                backgroundColor: filtroFirma === valor ? '#691B31' : 'transparent',
-                color: filtroFirma === valor ? 'white' : '#64748B',
-                transition: 'all 0.2s'
+                whiteSpace: 'nowrap',
+                backgroundColor: filtroPersonal === valor ? '#691B31' : 'transparent',
+                color: filtroPersonal === valor ? 'white' : '#64748B',
+                transition: 'all 0.15s'
               }}
             >
               {etiqueta}
@@ -1177,300 +1384,207 @@ function Resguardos() {
         </div>
       </div>
 
-      <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05)', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '950px' }}>
-          <thead style={{ backgroundColor: '#f1f5f9', color: '#475569', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+      {/* Tabla limpia del personal filtrada por Tecnológicos o Mobiliario */}
+      <div style={{ backgroundColor: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 10px -2px rgba(0,0,0,0.06)', overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '880px' }}>
+          <thead style={{ backgroundColor: '#f1f5f9', color: '#475569', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             <tr>
-              <th style={{ padding: '1.25rem' }}>Tipo</th>
-              <th style={{ padding: '1.25rem' }}>Bien / Equipo</th>
-              <th style={{ padding: '1.25rem' }}>Responsable</th>
-              <th style={{ padding: '1.25rem' }}>Identificación</th>
-              <th style={{ padding: '1.25rem' }}>Fecha</th>
-              <th style={{ padding: '1.25rem', textAlign: 'center' }}>Estatus</th>
-              <th style={{ padding: '1.25rem', textAlign: 'center' }}>Resguardo</th>
-              <th style={{ padding: '1.25rem', textAlign: 'center' }}>Acciones</th>
+              <th style={{ padding: '1rem 1.25rem' }}>Personal / Resguardante</th>
+              <th style={{ padding: '1rem 1rem' }}>Dirección</th>
+              <th style={{ padding: '1rem 1rem', whiteSpace: 'nowrap' }}>
+                {categoriaTab === 'mobiliario' ? 'Mobiliario a su Resguardo' : 'Equipos Tecnológicos'}
+              </th>
+              <th style={{ padding: '1rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>Resguardo</th>
+              <th style={{ padding: '1rem 1.25rem', textAlign: 'right', whiteSpace: 'nowrap' }}>Acciones</th>
             </tr>
           </thead>
           <tbody>
             {cargando ? (
-              <tr><td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: '#64748b', fontSize: '1rem' }}>Cargando resguardos...</td></tr>
-            ) : resguardosFiltrados.length === 0 ? (
+              <tr><td colSpan="5" style={{ textAlign: 'center', padding: '3rem', color: '#64748b', fontSize: '0.95rem' }}>Cargando personal y resguardos...</td></tr>
+            ) : personalFiltrado.length === 0 ? (
               <tr>
-                <td colSpan="8" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontSize: '1.05rem' }}>
-                  {busqueda.trim() ? 'No se encontraron resguardos que coincidan con la búsqueda.' : 'No hay resguardos registrados.'}
+                <td colSpan="5" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.95rem' }}>
+                  No se encontró personal que coincida con la búsqueda o filtro.
                 </td>
               </tr>
             ) : (
-              resguardosFiltrados.map(r => {
-                const nombreItem = getNombreItem(r);
-                const invItem = r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario;
-                const serieItem = r.numeroSeriePdf && r.numeroSeriePdf !== 'S/S' ? r.numeroSeriePdf : (r.mobiliario?.numeroSerie || r.equipoTecnologico?.numeroSerie || r.existencia?.numeroSerie);
+              personalFiltrado.map((p) => {
+                const tieneBienes = p.activos.length > 0;
+                const todoFirmado = tieneBienes && p.sinFirma === 0;
+                const areaLimpia = formatearAreaCorta(p.areaFuncional);
 
                 return (
-                  <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.2s' }} onMouseOver={e => e.currentTarget.style.backgroundColor = '#f8fafc'} onMouseOut={e => e.currentTarget.style.backgroundColor = 'transparent'}>
-                    {/* TIPO */}
-                    <td style={{ padding: '1.25rem' }}>
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.45rem',
-                        backgroundColor: '#e0e7ff',
-                        color: '#4338ca',
-                        padding: '0.35rem 0.75rem',
-                        borderRadius: '9999px',
-                        fontSize: '0.85rem',
-                        fontWeight: '600',
-                        textTransform: 'capitalize'
-                      }}>
-                        {r.tipoInventario === 'mobiliario' ? <FaCouch size={14} /> : r.tipoInventario === 'tecnologico' ? <FaDesktop size={14} /> : <FaTrafficLight size={14} />}
-                        {r.tipoInventario}
-                      </span>
-                    </td>
-
-                    {/* BIEN / EQUIPO */}
-                    <td style={{ padding: '1.25rem' }}>
-                      <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.95rem' }}>{nombreItem}</div>
-                      {r.tipoInventario === 'tecnologico' && r.equipoTecnologico?.componentes?.length > 0 && (
-                        <div style={{ marginTop: '0.35rem' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                              backgroundColor: '#eff6ff',
-                              color: '#1d4ed8',
-                              border: '1px solid #bfdbfe',
-                              borderRadius: '9999px',
-                              padding: '0.15rem 0.55rem',
-                              fontSize: '0.75rem',
-                              fontWeight: '600'
-                            }}
-                            title={r.equipoTecnologico.componentes.map(c => `${(c.tipo || 'Periférico').replace(/_/g, ' ')}: ${[c.marca, c.modelo].filter(Boolean).join(' ') || c.numeroInventario || 'S/N'}`).join(', ')}
-                          >
-                            <FaCheck size={10} /> Kit (+{r.equipoTecnologico.componentes.length} periféricos)
-                          </span>
-                          <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.2rem', lineHeight: '1.2' }}>
-                            {r.equipoTecnologico.componentes.map(c => (c.tipo || 'Accesorio').replace(/_/g, ' ').toUpperCase()).join(' • ')}
-                          </div>
-                        </div>
-                      )}
-                    </td>
-
-                    {/* RESPONSABLE */}
-                    <td style={{ padding: '1.25rem' }}>
-                      <div style={{ fontWeight: '600', color: '#1e293b' }}>{r.nombreResguardante}</div>
-                      {(r.cargo || r.direccion || r.area) && (
-                        <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.15rem' }}>
-                          {r.cargo ? `${r.cargo}${r.direccion ? ` • ${r.direccion}` : ''}` : (r.direccion || r.area)}
-                        </div>
-                      )}
-                    </td>
-
-                    {/* IDENTIFICACIÓN */}
-                    <td style={{ padding: '1.25rem' }}>
-                      <div style={{ fontWeight: '600', color: '#1e293b' }}>Inv: {invItem || 'N/A'}</div>
-                      <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.15rem' }}>
-                        {serieItem?.includes('\n') ? (
-                          <span
-                            title={serieItem}
-                            style={{
-                              color: '#0369a1',
-                              fontWeight: '500',
-                              cursor: 'help'
-                            }}
-                          >
-                            Serie: {serieItem.split('\n')[0]} <span style={{ fontSize: '0.75rem', backgroundColor: '#e0f2fe', padding: '0.1rem 0.35rem', borderRadius: '4px' }}>+{serieItem.split('\n').length - 1} series</span>
-                          </span>
-                        ) : (
-                          `Serie: ${serieItem || 'N/A'}`
+                  <tr
+                    key={p.clave}
+                    onClick={() => setPersonaExpedienteClave(p.clave)}
+                    style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', transition: 'background-color 0.15s' }}
+                    onMouseOver={e => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+                    onMouseOut={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                  >
+                    <td style={{ padding: '0.95rem 1.25rem' }}>
+                      <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.93rem' }}>
+                        {p.nombre}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>
+                        <span>{p.cargo || 'Sin cargo especificado'}</span>
+                        {areaLimpia && areaLimpia.toLowerCase() !== (p.cargo || '').toLowerCase() && (
+                          <span style={{ color: '#94a3b8' }}> · {areaLimpia}</span>
                         )}
                       </div>
                     </td>
 
-                    {/* FECHA */}
-                    <td style={{ padding: '1.25rem', color: '#1e293b' }}>
-                      <div style={{ fontWeight: '500', fontSize: '0.9rem' }}>{new Date(r.fechaPrestamo).toLocaleDateString('es-MX')}</div>
-                      {r.fechaDevolucion && (
-                        <div style={{ fontSize: '0.8rem', color: '#0284c7', marginTop: '0.15rem' }}>
-                          Dev: {new Date(r.fechaDevolucion).toLocaleDateString('es-MX')}
-                        </div>
+                    <td style={{ padding: '0.95rem 1rem', color: '#334155', fontSize: '0.86rem', maxWidth: '240px' }}>
+                      {p.direccion && p.direccion !== 'S/N' ? p.direccion : <span style={{ color: '#94a3b8' }}>—</span>}
+                    </td>
+
+                    <td style={{ padding: '0.95rem 1rem', whiteSpace: 'nowrap' }}>
+                      {tieneBienes ? (
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          padding: '0.26rem 0.72rem',
+                          borderRadius: '9999px',
+                          fontSize: '0.8rem',
+                          fontWeight: '700',
+                          whiteSpace: 'nowrap',
+                          backgroundColor: categoriaTab === 'mobiliario' ? '#e0f2fe' : '#e0e7ff',
+                          color: categoriaTab === 'mobiliario' ? '#0369a1' : '#4338ca'
+                        }}>
+                          {categoriaTab === 'mobiliario' ? <FaCouch size={12} /> : <FaDesktop size={12} />}
+                          {p.activos.length} {p.activos.length === 1 ? (categoriaTab === 'mobiliario' ? 'mueble' : 'equipo') : (categoriaTab === 'mobiliario' ? 'muebles' : 'equipos')}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '0.83rem', color: '#94a3b8' }}>
+                          {categoriaTab === 'mobiliario' ? 'Sin mobiliario' : 'Sin equipos'}
+                        </span>
                       )}
                     </td>
 
-                    {/* ESTATUS */}
-                    <td style={{ padding: '1.25rem', textAlign: 'center' }}>
-                      <span style={{
-                        display: 'inline-block',
-                        padding: '0.25rem 0.75rem',
-                        borderRadius: '9999px',
-                        fontSize: '0.85rem',
-                        fontWeight: '600',
-                        backgroundColor: r.estado === 'Activo' ? '#dcfce7' : '#f1f5f9',
-                        color: r.estado === 'Activo' ? '#166534' : '#475569'
-                      }}>
-                        {r.estado || 'Activo'}
-                      </span>
-                    </td>
-
-                    {/* RESGUARDO */}
-                    <td style={{ padding: '1.25rem', textAlign: 'center' }}>
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.35rem',
-                        padding: '0.25rem 0.75rem',
-                        borderRadius: '9999px',
-                        fontSize: '0.82rem',
-                        fontWeight: '600',
-                        backgroundColor: r.archivoFirmado ? '#dcfce7' : '#fef3c7',
-                        color: r.archivoFirmado ? '#166534' : '#92400e'
-                      }}>
+                    <td style={{ padding: '0.95rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {tieneBienes ? (
                         <span style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          backgroundColor: r.archivoFirmado ? '#16a34a' : '#d97706'
-                        }} />
-                        {r.archivoFirmado ? 'Firmado' : 'Sin firma'}
-                      </span>
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          padding: '0.25rem 0.72rem',
+                          borderRadius: '9999px',
+                          fontSize: '0.79rem',
+                          fontWeight: '700',
+                          whiteSpace: 'nowrap',
+                          backgroundColor: todoFirmado ? '#dcfce7' : '#fef3c7',
+                          color: todoFirmado ? '#166534' : '#92400e'
+                        }}>
+                          <span style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, backgroundColor: todoFirmado ? '#16a34a' : '#d97706' }} />
+                          {p.firmados}/{p.activos.length} firmados
+                        </span>
+                      ) : (
+                        <span style={{ color: '#cbd5e1', fontSize: '0.85rem' }}>—</span>
+                      )}
                     </td>
 
-                    {/* ACCIONES */}
-                    <td style={{ padding: '1.25rem', textAlign: 'center' }}>
-                      <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center' }}>
-                        {/* 0. Icono de Ojo para visualizar el PDF firmado */}
-                        {r.archivoFirmado && (
-                          <button
-                            type="button"
-                            onClick={() => visualizarFirmado(r)}
-                            title="Visualizar documento PDF firmado"
-                            style={{
-                              backgroundColor: '#ede9fe',
-                              border: '1px solid #ddd6fe',
-                              color: '#6d28d9',
-                              cursor: 'pointer',
-                              padding: '0.5rem',
-                              borderRadius: '6px',
-                              transition: 'all 0.2s',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: '34px',
-                              height: '34px'
-                            }}
-                            onMouseOver={e => e.currentTarget.style.backgroundColor = '#ddd6fe'}
-                            onMouseOut={e => e.currentTarget.style.backgroundColor = '#ede9fe'}
-                          >
-                            <FaEye size={15} />
-                          </button>
-                        )}
+                    <td style={{ padding: '0.95rem 1.25rem', textAlign: 'right', whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'flex-end' }}>
+                        {/* 1. Expediente */}
+                        <button
+                          type="button"
+                          onClick={() => setPersonaExpedienteClave(p.clave)}
+                          title="Abrir expediente de resguardos"
+                          style={{
+                            backgroundColor: '#e0e7ff',
+                            border: 'none',
+                            outline: 'none',
+                            color: '#4338ca',
+                            cursor: 'pointer',
+                            padding: '0.5rem',
+                            borderRadius: '6px',
+                            transition: 'background-color 0.2s',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                          onMouseOver={e => { e.currentTarget.style.backgroundColor = '#c7d2fe'; }}
+                          onMouseOut={e => { e.currentTarget.style.backgroundColor = '#e0e7ff'; }}
+                        >
+                          <FaFolderOpen size={16} />
+                        </button>
 
-                        {/* 1. Icono de PDF para descargar el firmado (solo si ya tiene PDF firmado) */}
-                        {r.archivoFirmado && (
+                        {/* 2. PDF firmado (solo aparece cuando ya tiene al menos 1 resguardo firmado) */}
+                        {p.firmados > 0 && (
                           <button
                             type="button"
-                            onClick={() => descargarFirmado(r)}
-                            title="Descargar resguardo firmado en PDF"
+                            onClick={() => setModalPdfPersona(p)}
+                            title="Visualizar o descargar resguardo firmado (PDF)"
                             style={{
                               backgroundColor: '#fee2e2',
-                              border: '1px solid #fecaca',
+                              border: 'none',
+                              outline: 'none',
                               color: '#dc2626',
                               cursor: 'pointer',
                               padding: '0.5rem',
                               borderRadius: '6px',
-                              transition: 'all 0.2s',
-                              display: 'flex',
+                              transition: 'background-color 0.2s',
+                              display: 'inline-flex',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              width: '34px',
-                              height: '34px'
+                              justifyContent: 'center'
                             }}
-                            onMouseOver={e => e.currentTarget.style.backgroundColor = '#fca5a5'}
-                            onMouseOut={e => e.currentTarget.style.backgroundColor = '#fee2e2'}
+                            onMouseOver={e => { e.currentTarget.style.backgroundColor = '#fecaca'; }}
+                            onMouseOut={e => { e.currentTarget.style.backgroundColor = '#fee2e2'; }}
                           >
                             <FaFilePdf size={16} />
                           </button>
                         )}
 
-                        {/* 2. Icono de + para agregar / subir el PDF ya firmado */}
+                        {/* 3. Subir resguardo ya firmado (PDF) — solo si tiene bienes activos */}
+                        {tieneBienes && (
+                          <button
+                            type="button"
+                            disabled={p.activos.some(r => subiendoId === r.id)}
+                            onClick={() => elegirArchivoFirmadoPersona(p)}
+                            title="Subir resguardo ya firmado (PDF)"
+                            style={{
+                              backgroundColor: '#fef3c7',
+                              border: 'none',
+                              outline: 'none',
+                              color: '#d97706',
+                              cursor: p.activos.some(r => subiendoId === r.id) ? 'wait' : 'pointer',
+                              padding: '0.5rem',
+                              borderRadius: '6px',
+                              transition: 'background-color 0.2s',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                            onMouseOver={e => { e.currentTarget.style.backgroundColor = '#fde68a'; }}
+                            onMouseOut={e => { e.currentTarget.style.backgroundColor = '#fef3c7'; }}
+                          >
+                            <FaUpload size={16} />
+                          </button>
+                        )}
+
+                        {/* 4. Crear nuevo resguardo (+) */}
                         <button
                           type="button"
-                          onClick={() => elegirArchivoFirmado(r.id)}
-                          disabled={subiendoId === r.id}
-                          title={r.archivoFirmado ? "Cambiar / actualizar PDF firmado" : "Agregar PDF firmado"}
+                          onClick={() => abrirNuevoResguardo(p)}
+                          title={`Crear nuevo resguardo (${categoriaTab === 'mobiliario' ? 'Mobiliario' : 'Tecnológico'})`}
                           style={{
-                            backgroundColor: '#fef3c7',
-                            border: '1px solid #fde68a',
-                            color: '#d97706',
-                            cursor: subiendoId === r.id ? 'wait' : 'pointer',
+                            backgroundColor: '#dcfce7',
+                            border: 'none',
+                            outline: 'none',
+                            color: '#16a34a',
+                            cursor: 'pointer',
                             padding: '0.5rem',
                             borderRadius: '6px',
-                            transition: 'all 0.2s',
-                            display: 'flex',
+                            transition: 'background-color 0.2s',
+                            display: 'inline-flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            width: '34px',
-                            height: '34px'
+                            justifyContent: 'center'
                           }}
-                          onMouseOver={e => e.currentTarget.style.backgroundColor = '#fde68a'}
-                          onMouseOut={e => e.currentTarget.style.backgroundColor = '#fef3c7'}
+                          onMouseOver={e => { e.currentTarget.style.backgroundColor = '#bbf7d0'; }}
+                          onMouseOut={e => { e.currentTarget.style.backgroundColor = '#dcfce7'; }}
                         >
-                          <FaPlus size={14} />
+                          <FaPlus size={16} />
                         </button>
-
-                        {/* 3. Icono de papelera para borrar el PDF firmado si se equivocaron al subirlo */}
-                        {r.archivoFirmado && (
-                          <button
-                            type="button"
-                            onClick={() => eliminarFirmado(r)}
-                            title="Eliminar PDF firmado (por si hubo una equivocación al subirlo)"
-                            style={{
-                              backgroundColor: '#fee2e2',
-                              border: '1px solid #fecaca',
-                              color: '#dc2626',
-                              cursor: 'pointer',
-                              padding: '0.5rem',
-                              borderRadius: '6px',
-                              transition: 'all 0.2s',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: '34px',
-                              height: '34px'
-                            }}
-                            onMouseOver={e => e.currentTarget.style.backgroundColor = '#fca5a5'}
-                            onMouseOut={e => e.currentTarget.style.backgroundColor = '#fee2e2'}
-                          >
-                            <FaTrashAlt size={14} />
-                          </button>
-                        )}
-
-                        {/* 4. Icono de devolver equipo (regresar a Stock) */}
-                        {r.estado === 'Activo' && (
-                          <button
-                            type="button"
-                            onClick={() => marcarDevuelto(r.id, nombreItem)}
-                            title="Devolver equipo y regresar automáticamente a Stock"
-                            style={{
-                              backgroundColor: '#dcfce7',
-                              border: '1px solid #bbf7d0',
-                              color: '#16a34a',
-                              cursor: 'pointer',
-                              padding: '0.5rem',
-                              borderRadius: '6px',
-                              transition: 'all 0.2s',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: '34px',
-                              height: '34px'
-                            }}
-                            onMouseOver={e => e.currentTarget.style.backgroundColor = '#bbf7d0'}
-                            onMouseOut={e => e.currentTarget.style.backgroundColor = '#dcfce7'}
-                          >
-                            <FaUndo size={14} />
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -1480,28 +1594,313 @@ function Resguardos() {
           </tbody>
         </table>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-          <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: '500' }}>
-            Mostrando {resguardosFiltrados.length} {resguardosFiltrados.length === 1 ? 'resguardo' : 'resguardos'}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+          <span style={{ fontSize: '0.88rem', color: '#64748b', fontWeight: '500' }}>
+            Mostrando {personalFiltrado.length} de {directorioPersonal.length}
           </span>
         </div>
       </div>
 
-      {/* Modal Nuevo Resguardo */}
-      {modalAbierto && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-          <div style={{ backgroundColor: 'white', borderRadius: '16px', width: '90%', maxWidth: '800px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-            <div style={{ padding: '1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderTopLeftRadius: '16px', borderTopRightRadius: '16px' }}>
-              <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem', fontWeight: '700' }}>Nuevo Resguardo</h2>
-              <button onClick={() => setModalAbierto(false)} style={{ background: 'none', border: 'none', fontSize: '1.5rem', color: '#64748b', cursor: 'pointer' }}>&times;</button>
+      {/* Modal Expediente por Persona (estilo tabla nativa del sistema) */}
+      {personaExpediente && (
+        <div
+          onClick={() => setPersonaExpedienteClave(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '1.25rem' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '96%', maxWidth: '1040px', maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)' }}
+          >
+            {/* Header limpio igual a los modales del sistema */}
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '700', color: '#1e293b' }}>
+                  {personaExpediente.nombre}
+                </h2>
+                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b' }}>
+                  {[personaExpediente.cargo, personaExpediente.direccion].filter(v => v && v !== 'S/N').join(' — ') || 'Sin adscripción registrada'}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPersonaExpedienteClave(null)}
+                style={{ background: '#f1f5f9', border: 'none', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b', outline: 'none' }}
+                title="Cerrar"
+              >
+                <FaTimes size={13} />
+              </button>
             </div>
 
-            <form onSubmit={handleGuardar} style={{ padding: '1.5rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+            {/* Pestañas y acciones principales */}
+            <div style={{ padding: '0.85rem 1.5rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'inline-flex', backgroundColor: 'white', padding: '0.25rem', borderRadius: '8px', border: '1px solid #cbd5e1', gap: '0.2rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setCategoriaTab('tecnologico')}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                    padding: '0.4rem 0.85rem', borderRadius: '6px', border: 'none',
+                    fontSize: '0.82rem', fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap', outline: 'none',
+                    backgroundColor: categoriaTab === 'tecnologico' ? '#691B31' : 'transparent',
+                    color: categoriaTab === 'tecnologico' ? 'white' : '#64748b'
+                  }}
+                >
+                  <FaDesktop size={12} /> Tecnológicos ({personaExpediente.activosTec.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCategoriaTab('mobiliario')}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                    padding: '0.4rem 0.85rem', borderRadius: '6px', border: 'none',
+                    fontSize: '0.82rem', fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap', outline: 'none',
+                    backgroundColor: categoriaTab === 'mobiliario' ? '#691B31' : 'transparent',
+                    color: categoriaTab === 'mobiliario' ? 'white' : '#64748b'
+                  }}
+                >
+                  <FaCouch size={12} /> Mobiliario ({personaExpediente.activosMob.length})
+                </button>
+              </div>
 
+              <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={personaExpediente.activos.length === 0}
+                  onClick={() => exportarDocxConsolidado(personaExpediente, personaExpediente.activos)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.52rem 1rem',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: personaExpediente.activos.length > 0 ? '#691B31' : '#e2e8f0',
+                    color: personaExpediente.activos.length > 0 ? 'white' : '#94a3b8',
+                    fontSize: '0.84rem',
+                    fontWeight: '600',
+                    cursor: personaExpediente.activos.length > 0 ? 'pointer' : 'not-allowed',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <FaFileWord size={14} /> Word Consolidado ({personaExpediente.activos.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => abrirNuevoResguardo(personaExpediente, categoriaTab)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.52rem 1rem',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#BC955B',
+                    color: 'white',
+                    fontSize: '0.84rem',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <FaPlus size={12} /> Asignar {categoriaTab === 'mobiliario' ? 'Mobiliario' : 'Equipo'}
+                </button>
+              </div>
+            </div>
+
+            {/* Tabla limpia de bienes del expediente */}
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
+              {personaExpediente.activos.length === 0 ? (
+                <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '0.92rem' }}>
+                  No hay {categoriaTab === 'mobiliario' ? 'mobiliario asignado' : 'equipos tecnológicos asignados'} a esta persona.
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '720px' }}>
+                    <thead style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                      <tr>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600' }}>Folio</th>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600' }}>Bien / Equipo</th>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600' }}>Identificación</th>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600' }}>Fecha</th>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600', textAlign: 'center' }}>Firma</th>
+                        <th style={{ padding: '0.8rem 0.9rem', fontWeight: '600', textAlign: 'center' }}>Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {personaExpediente.activos.map((r) => {
+                        const nombreItem = getNombreItem(r);
+                        const invItem = r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario || 'S/N';
+                        const serieItem = r.numeroSeriePdf && r.numeroSeriePdf !== 'S/S'
+                          ? r.numeroSeriePdf
+                          : (r.mobiliario?.numeroSerie || r.equipoTecnologico?.numeroSerie || r.existencia?.numeroSerie || 'S/S');
+                        const folio = String(r.id || 0).padStart(4, '0');
+
+                        return (
+                          <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '0.85rem 0.9rem', fontWeight: '700', color: '#691B31', whiteSpace: 'nowrap' }}>
+                              #{folio}
+                            </td>
+                            <td style={{ padding: '0.85rem 0.9rem' }}>
+                              <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.9rem' }}>{nombreItem}</div>
+                              {r.tipoInventario === 'tecnologico' && r.equipoTecnologico?.componentes?.length > 0 && (
+                                <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.18rem' }}>
+                                  Kit: {r.equipoTecnologico.componentes.map(c => (c.tipo || 'Accesorio').replace(/_/g, ' ')).join(', ')}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '0.85rem 0.9rem', fontSize: '0.84rem', color: '#334155' }}>
+                              <div>Inv: <strong>{invItem}</strong></div>
+                              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                Serie: {serieItem.includes('\n') ? `${serieItem.split('\n')[0]} (+${serieItem.split('\n').length - 1})` : serieItem}
+                              </div>
+                            </td>
+                            <td style={{ padding: '0.85rem 0.9rem', fontSize: '0.84rem', color: '#475569', whiteSpace: 'nowrap' }}>
+                              {new Date(r.fechaPrestamo).toLocaleDateString('es-MX')}
+                            </td>
+                            <td style={{ padding: '0.85rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span style={{
+                                display: 'inline-block',
+                                padding: '0.22rem 0.65rem',
+                                borderRadius: '9999px',
+                                fontSize: '0.78rem',
+                                fontWeight: '600',
+                                backgroundColor: r.archivoFirmado ? '#dcfce7' : '#fef3c7',
+                                color: r.archivoFirmado ? '#166534' : '#92400e'
+                              }}>
+                                {r.archivoFirmado ? 'Firmado' : 'Sin firma'}
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.85rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center', justifyContent: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => exportarDocx(r)}
+                                  title="Generar Word individual (.docx)"
+                                  style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                >
+                                  <FaFileWord size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => elegirArchivoFirmado(r.id)}
+                                  disabled={subiendoId === r.id}
+                                  title={r.archivoFirmado ? 'Reemplazar PDF firmado' : 'Subir PDF firmado'}
+                                  style={{ backgroundColor: '#fef3c7', border: 'none', color: '#d97706', cursor: subiendoId === r.id ? 'wait' : 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                >
+                                  <FaUpload size={15} />
+                                </button>
+                                {r.archivoFirmado && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => visualizarFirmado(r)}
+                                      title="Ver PDF firmado"
+                                      style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                    >
+                                      <FaEye size={15} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => descargarFirmado(r)}
+                                      title="Descargar PDF firmado"
+                                      style={{ backgroundColor: '#fee2e2', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                    >
+                                      <FaFilePdf size={15} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => eliminarFirmado(r)}
+                                      title="Eliminar PDF firmado"
+                                      style={{ backgroundColor: '#fee2e2', border: 'none', color: '#b91c1c', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                    >
+                                      <FaTrashAlt size={14} />
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => marcarDevuelto(r.id, nombreItem)}
+                                  title="Devolver a Stock"
+                                  style={{ backgroundColor: '#dcfce7', border: 'none', color: '#16a34a', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                >
+                                  <FaUndo size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {personaExpediente.devueltos.length > 0 && (
+                <div style={{ marginTop: '1.25rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#64748b', marginBottom: '0.5rem' }}>
+                    Historial de devoluciones ({personaExpediente.devueltos.length})
+                  </div>
+                  <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                      <tbody>
+                        {personaExpediente.devueltos.map((r) => (
+                          <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '0.6rem 0.9rem', fontWeight: '600', color: '#64748b', width: '80px' }}>#{String(r.id).padStart(4, '0')}</td>
+                            <td style={{ padding: '0.6rem 0.9rem', color: '#334155' }}>{getNombreItem(r)}</td>
+                            <td style={{ padding: '0.6rem 0.9rem', textAlign: 'right', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              Devuelto {r.fechaDevolucion ? new Date(r.fechaDevolucion).toLocaleDateString('es-MX') : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '0.9rem 1.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setPersonaExpedienteClave(null)}
+                style={{ padding: '0.55rem 1.25rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: 'white', color: '#334155', fontWeight: '600', cursor: 'pointer', fontSize: '0.88rem' }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Nuevo Resguardo */}
+      {modalAbierto && (
+        <div
+          onClick={() => setModalAbierto(false)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2100, padding: '1.25rem' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '92%', maxWidth: '800px', maxHeight: '88vh', overflowY: 'auto', boxShadow: '0 20px 35px -8px rgba(0,0,0,0.25)', border: '1px solid #e2e8f0' }}
+          >
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
+              <h2 style={{ margin: 0, color: '#691B31', fontSize: '1.2rem', fontWeight: '800' }}>Nuevo Resguardo</h2>
+              <button
+                type="button"
+                onClick={() => setModalAbierto(false)}
+                style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'white', border: '1px solid #cbd5e1', fontSize: '1.25rem', color: '#64748b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleGuardar} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600', color: '#475569', fontSize: '0.9rem' }}>Categoría *</label>
-                  <select required value={form.tipoOpcion} onChange={handleOpcionChange} style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31', backgroundColor: 'white' }}>
+                  <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Categoría <span style={{ color: '#EF4444' }}>*</span>
+                  </label>
+                  <select required className="premium-select" value={form.tipoOpcion} onChange={handleOpcionChange} style={{ border: '1.5px solid #D1D5DB' }}>
                     <option value="ti">TI (Tecnologías y Existencias)</option>
                     <option value="mobiliario">Mobiliario</option>
                     <option value="semaforos">Semáforos</option>
@@ -1509,12 +1908,12 @@ function Resguardos() {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600', color: '#475569', fontSize: '0.9rem' }}>
+                  <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
                     {form.tipoOpcion === 'mobiliario'
-                      ? 'Mueble / Bien *'
+                      ? 'Mueble / Bien'
                       : form.tipoOpcion === 'ti'
-                        ? 'Equipo Tecnológico *'
-                        : 'Controlador Semafórico *'}
+                        ? 'Equipo Tecnológico'
+                        : 'Controlador Semafórico'} <span style={{ color: '#EF4444' }}>*</span>
                   </label>
                   <SelectorEquipoResguardo
                     items={itemsDisponibles}
@@ -1541,10 +1940,9 @@ function Resguardos() {
                   />
                 </div>
 
-                {/* 1. Primero: Nombre del Resguardante */}
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600', color: '#475569', fontSize: '0.9rem' }}>
-                    1. Nombre del Resguardante *
+                  <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Nombre del Resguardante <span style={{ color: '#EF4444' }}>*</span>
                   </label>
                   <PersonalAutocomplete
                     value={form.nombreResguardante}
@@ -1562,15 +1960,15 @@ function Resguardos() {
                   />
                 </div>
 
-                {/* 2. Segundo: Cargo */}
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600', color: '#475569', fontSize: '0.9rem' }}>
-                    2. Cargo
+                  <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Cargo
                   </label>
                   <select
+                    className="premium-select"
                     value={form.cargo}
                     onChange={e => setForm({ ...form, cargo: e.target.value })}
-                    style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31', backgroundColor: 'white', cursor: 'pointer', minHeight: '45px', fontSize: '0.95rem' }}
+                    style={{ border: '1.5px solid #D1D5DB' }}
                   >
                     <option value="">-- Seleccionar Cargo --</option>
                     {CARGOS_NORMALIZADOS.map(c => (
@@ -1579,15 +1977,15 @@ function Resguardos() {
                   </select>
                 </div>
 
-                {/* 3. Tercero: Dirección */}
                 <div>
-                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600', color: '#475569', fontSize: '0.9rem' }}>
-                    3. Dirección
+                  <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Dirección
                   </label>
                   <select
+                    className="premium-select"
                     value={form.direccion}
                     onChange={e => setForm({ ...form, direccion: e.target.value, area: e.target.value })}
-                    style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31', backgroundColor: 'white', cursor: 'pointer', minHeight: '45px', fontSize: '0.95rem' }}
+                    style={{ border: '1.5px solid #D1D5DB' }}
                   >
                     <option value="">-- Seleccionar Dirección --</option>
                     {DIRECCIONES_SITMAH.map(d => (
@@ -1595,89 +1993,301 @@ function Resguardos() {
                     ))}
                   </select>
                 </div>
-
               </div>
 
-              <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '10px', marginBottom: '1.25rem', border: '1px solid #e2e8f0' }}>
-                <h3 style={{ marginTop: 0, color: '#334155', fontSize: '0.95rem', fontWeight: '700', marginBottom: '0.75rem' }}>Datos para el Documento Word (Editables)</h3>
+              <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <h3 style={{ margin: 0, color: '#334155', fontSize: '0.92rem', fontWeight: '700' }}>Datos para el Documento Word (Editables)</h3>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.85rem' }}>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Descripción (Detalle del Bien)</label>
-                    <textarea value={form.descripcionPdf} onChange={e => setForm({ ...form, descripcionPdf: e.target.value })} style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31', minHeight: '85px', resize: 'vertical' }} />
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.84rem' }}>Descripción (Detalle del Bien)</label>
+                  <textarea className="premium-textarea" value={form.descripcionPdf} onChange={e => setForm({ ...form, descripcionPdf: e.target.value })} style={{ border: '1.5px solid #D1D5DB', minHeight: '80px', resize: 'vertical' }} />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.82rem' }}>
+                    + Agregar accesorios / equipamiento incluido rápidamente:
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    {[
+                      'Cargador original',
+                      'Cable de corriente',
+                      'Cable HDMI',
+                      'Lápiz óptico / Stylus',
+                      'Funda protectora',
+                      'Mochila / Maletín',
+                      'Mouse y Teclado',
+                      'Adaptador de corriente',
+                      'Batería adicional'
+                    ].map(acc => (
+                      <button
+                        key={acc}
+                        type="button"
+                        onClick={() => {
+                          setForm(prev => {
+                            const curr = prev.descripcionPdf || '';
+                            const seccion = 'Accesorios y equipamiento incluido:';
+                            if (curr.includes(seccion)) {
+                              return { ...prev, descripcionPdf: `${curr}\n• ${acc}` };
+                            } else {
+                              return { ...prev, descripcionPdf: `${curr}${curr ? '\n\n' : ''}${seccion}\n• ${acc}` };
+                            }
+                          });
+                        }}
+                        style={{
+                          padding: '0.3rem 0.65rem',
+                          fontSize: '0.78rem',
+                          fontWeight: '600',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: 'white',
+                          color: '#334155',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + {acc}
+                      </button>
+                    ))}
                   </div>
+                </div>
 
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
                   <div>
-                    <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.82rem' }}>
-                      + Agregar accesorios / equipamiento incluido rápidamente a la descripción:
-                    </label>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                      {[
-                        'Cargador original',
-                        'Cable de corriente',
-                        'Cable HDMI',
-                        'Lápiz óptico / Stylus',
-                        'Funda protectora',
-                        'Mochila / Maletín',
-                        'Mouse y Teclado',
-                        'Adaptador de corriente',
-                        'Batería adicional'
-                      ].map(acc => (
-                        <button
-                          key={acc}
-                          type="button"
-                          onClick={() => {
-                            setForm(prev => {
-                              const curr = prev.descripcionPdf || '';
-                              const seccion = 'Accesorios y equipamiento incluido:';
-                              if (curr.includes(seccion)) {
-                                return { ...prev, descripcionPdf: `${curr}\n• ${acc}` };
-                              } else {
-                                return { ...prev, descripcionPdf: `${curr}${curr ? '\n\n' : ''}${seccion}\n• ${acc}` };
-                              }
-                            });
-                          }}
-                          style={{
-                            padding: '0.3rem 0.65rem',
-                            fontSize: '0.78rem',
-                            fontWeight: '600',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            backgroundColor: '#f1f5f9',
-                            color: '#334155',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s'
-                          }}
-                          onMouseOver={e => { e.currentTarget.style.backgroundColor = '#e2e8f0'; e.currentTarget.style.borderColor = '#94a3b8'; }}
-                          onMouseOut={e => { e.currentTarget.style.backgroundColor = '#f1f5f9'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
-                        >
-                          + {acc}
-                        </button>
-                      ))}
-                    </div>
+                    <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.84rem' }}>Número de Serie</label>
+                    <input type="text" className="premium-input" value={form.numeroSeriePdf} onChange={e => setForm({ ...form, numeroSeriePdf: e.target.value })} style={{ border: '1.5px solid #D1D5DB' }} />
                   </div>
-
                   <div>
-                    <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Número de Serie</label>
-                    <input type="text" value={form.numeroSeriePdf} onChange={e => setForm({ ...form, numeroSeriePdf: e.target.value })} style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31' }} />
+                    <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.84rem' }}>Observaciones del préstamo</label>
+                    <input type="text" className="premium-input" value={form.observaciones} onChange={e => setForm({ ...form, observaciones: e.target.value })} style={{ border: '1.5px solid #D1D5DB' }} placeholder="Opcional. Ej. Pantalla intacta, incluye cargador..." />
                   </div>
                 </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.85rem' }}>Observaciones del préstamo</label>
-                <textarea value={form.observaciones} onChange={e => setForm({ ...form, observaciones: e.target.value })} style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1', outlineColor: '#691B31', minHeight: '55px', resize: 'vertical' }} placeholder="Opcional. Ej. Pantalla intacta, incluye cargador..." />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1.5rem', borderTop: '1px solid #e2e8f0', paddingTop: '1.25rem' }}>
-                <button type="button" onClick={() => setModalAbierto(false)} style={{ padding: '0.65rem 1.25rem', backgroundColor: 'transparent', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.85rem', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
+                <button type="button" onClick={() => setModalAbierto(false)} style={{ padding: '0.6rem 1.2rem', backgroundColor: 'white', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
                   Cancelar
                 </button>
-                <button type="submit" style={{ padding: '0.65rem 1.5rem', backgroundColor: '#691B31', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', boxShadow: '0 2px 4px rgba(105,27,49,0.2)' }}>
+                <button type="submit" style={{ padding: '0.6rem 1.45rem', backgroundColor: '#691B31', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
                   Guardar Resguardo
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Subir PDF firmado (estilo sobrio nativo del sistema) */}
+      {modalSubirPersona && (
+        <div
+          onClick={() => setModalSubirPersona(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2050, padding: '1.25rem' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '94%', maxWidth: '560px', maxHeight: '85vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}
+          >
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '700', color: '#1e293b' }}>
+                  Subir resguardo firmado (PDF)
+                </h2>
+                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b' }}>
+                  {modalSubirPersona.nombre}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalSubirPersona(null)}
+                style={{ background: '#f1f5f9', border: 'none', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b', outline: 'none' }}
+              >
+                <FaTimes size={13} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1rem 1.5rem', overflowY: 'auto' }}>
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    padding: '0.85rem 1rem',
+                    borderBottom: '1px solid #e2e8f0',
+                    backgroundColor: destinoSubirPdf === '__ALL__' ? '#f8fafc' : 'white',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="destinoPdf"
+                    checked={destinoSubirPdf === '__ALL__'}
+                    onChange={() => setDestinoSubirPdf('__ALL__')}
+                    style={{ accentColor: '#691B31', width: '16px', height: '16px', cursor: 'pointer' }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.9rem' }}>
+                      Todos los bienes activos ({modalSubirPersona.activos.length})
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                      Resguardo consolidado
+                    </div>
+                  </div>
+                </label>
+
+                {modalSubirPersona.activos.map((r, idx) => {
+                  const folio = String(r.id || 0).padStart(4, '0');
+                  const invItem = r.mobiliario?.numeroInventario || r.equipoTecnologico?.numeroInventario || r.existencia?.numeroInventario || 'S/N';
+                  const seleccionado = destinoSubirPdf === String(r.id);
+                  return (
+                    <label
+                      key={r.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        padding: '0.8rem 1rem',
+                        borderBottom: idx === modalSubirPersona.activos.length - 1 ? 'none' : '1px solid #f1f5f9',
+                        backgroundColor: seleccionado ? '#f8fafc' : 'white',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="destinoPdf"
+                        checked={seleccionado}
+                        onChange={() => setDestinoSubirPdf(String(r.id))}
+                        style={{ accentColor: '#691B31', width: '16px', height: '16px', cursor: 'pointer' }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.88rem' }}>
+                          <span style={{ color: '#691B31', marginRight: '0.4rem' }}>#{folio}</span>
+                          {getNombreItem(r)}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#64748b' }}>Inv: {invItem}</div>
+                      </div>
+                      <span style={{
+                        padding: '0.2rem 0.6rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: '600',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: r.archivoFirmado ? '#dcfce7' : '#fef3c7',
+                        color: r.archivoFirmado ? '#166534' : '#92400e'
+                      }}>
+                        {r.archivoFirmado ? 'Firmado' : 'Sin firma'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ padding: '0.9rem 1.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+              <button
+                type="button"
+                onClick={() => setModalSubirPersona(null)}
+                style={{ padding: '0.55rem 1.15rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: 'white', color: '#475569', fontWeight: '600', cursor: 'pointer', fontSize: '0.86rem' }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarSubirDesdeModal}
+                style={{ padding: '0.55rem 1.25rem', borderRadius: '8px', border: 'none', backgroundColor: '#691B31', color: 'white', fontWeight: '600', cursor: 'pointer', fontSize: '0.86rem' }}
+              >
+                Seleccionar PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal para Visualizar o Descargar PDF(s) firmados */}
+      {modalPdfPersona && (
+        <div
+          onClick={() => setModalPdfPersona(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2050, padding: '1.25rem' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '94%', maxWidth: '600px', maxHeight: '85vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}
+          >
+            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '700', color: '#1e293b' }}>
+                  Resguardos firmados (PDF)
+                </h2>
+                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b' }}>
+                  {modalPdfPersona.nombre}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalPdfPersona(null)}
+                style={{ background: '#f1f5f9', border: 'none', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b', outline: 'none' }}
+              >
+                <FaTimes size={13} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1rem 1.5rem', overflowY: 'auto' }}>
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                    <tr>
+                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600' }}>Folio</th>
+                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600' }}>Bien / Equipo</th>
+                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600', textAlign: 'center' }}>PDF</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(modalPdfPersona.activos || []).filter(r => !!r.archivoFirmado).map((r) => (
+                      <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '0.8rem 0.9rem', fontWeight: '700', color: '#691B31', whiteSpace: 'nowrap' }}>
+                          #{String(r.id || 0).padStart(4, '0')}
+                        </td>
+                        <td style={{ padding: '0.8rem 0.9rem' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.88rem' }}>{getNombreItem(r)}</div>
+                          {r.fechaFirmado && (
+                            <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                              Subido: {new Date(r.fechaFirmado).toLocaleDateString('es-MX')}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.8rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.45rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => visualizarFirmado(r)}
+                              title="Visualizar PDF"
+                              style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                            >
+                              <FaEye size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => descargarFirmado(r)}
+                              title="Descargar PDF"
+                              style={{ backgroundColor: '#fee2e2', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                            >
+                              <FaDownload size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style={{ padding: '0.9rem 1.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setModalPdfPersona(null)}
+                style={{ padding: '0.52rem 1.2rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: 'white', color: '#334155', fontWeight: '600', cursor: 'pointer', fontSize: '0.86rem' }}
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
         </div>
       )}

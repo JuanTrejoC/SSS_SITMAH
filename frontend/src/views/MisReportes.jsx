@@ -82,7 +82,7 @@ export default function MisReportes({ usuarioActual }) {
               ) : filtrados.map(r => (
                 <tr key={r.id}>
                   <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{r.id}</td>
-                  <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{r.nombre || r.jefe_turno}</td>
+                  <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{(r.nombre || r.jefe_turno || '').toUpperCase()}</td>
                   <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{r.area || r.sede || r.estacion}</td>
                   <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{r.equipo || '—'}</td>
                   <td style={{ padding: '1rem', borderBottom: '1px solid #6F7271' }}>{r.categoria || r.tipo_falla}</td>

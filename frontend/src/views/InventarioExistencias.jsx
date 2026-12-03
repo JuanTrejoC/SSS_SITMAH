@@ -2781,7 +2781,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
 
                                 {(item.areaUbicacion || item.equipoOriginal?.responsable || item.equipoOriginal?.area) && (
                                   <span style={{ fontSize: '0.72rem', color: '#475569', backgroundColor: '#f1f5f9', padding: '0.18rem 0.45rem', borderRadius: '5px', border: '1px solid #e2e8f0' }}>
-                                    {item.equipoOriginal?.responsable || item.equipoOriginal?.area || item.areaUbicacion}
+                                    {item.equipoOriginal?.responsable ? item.equipoOriginal.responsable.toUpperCase() : (item.equipoOriginal?.area || item.areaUbicacion)}
                                   </span>
                                 )}
                               </div>

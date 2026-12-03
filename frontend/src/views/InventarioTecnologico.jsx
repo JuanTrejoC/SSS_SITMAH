@@ -2268,7 +2268,7 @@ export default function InventarioTecnologico() {
                               {eq.marca || '—'} {eq.modelo || '—'}
                             </td>
                             <td style={{ padding: '0.75rem 1rem', color: '#334155' }}>
-                              {eq.responsable || '—'}
+                              {eq.responsable ? eq.responsable.toUpperCase() : '—'}
                               {eq.cargoResponsable && <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{eq.cargoResponsable}</div>}
                             </td>
                             {['escritorio', 'laptop', 'servidor', 'tableta'].includes(dashboardTipo) && (
@@ -2367,7 +2367,7 @@ export default function InventarioTecnologico() {
                     </td>
                     <td style={{ padding: '1.25rem' }}>
                       <div>
-                        <div style={{ fontWeight: '600', color: '#1e293b' }}>{item.responsable || 'N/A'}</div>
+                        <div style={{ fontWeight: '600', color: '#1e293b' }}>{item.responsable ? item.responsable.toUpperCase() : 'N/A'}</div>
                         {item.cargoResponsable && (
                           <div style={{ fontSize: '0.9rem', color: '#64748b' }}>{item.cargoResponsable}</div>
                         )}

@@ -276,7 +276,7 @@ export default function ModalAsignacionEquipo({ isOpen, onClose, reporteId, onSu
                   placeholder='-- Ninguno --'
                   options={[{ value: '', label: '-- Ninguno --' }, ...equiposActivos.map(eq => ({
                     value: eq.id,
-                    label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable || 'Sin asignar'}`,
+                    label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? eq.responsable.toUpperCase() : 'Sin asignar'}`,
                     searchTerms: [eq.tipo, eq.marca, eq.modelo, eq.numeroInventario, eq.numeroSerie, eq.responsable].filter(Boolean)
                   }))]}
                 />

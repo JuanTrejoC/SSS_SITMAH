@@ -552,6 +552,7 @@ export default function Estadisticas() {
 
   const [filtroLista, setFiltroLista] = useState('total')
   const [soloFueraDeTiempo, setSoloFueraDeTiempo] = useState(false)
+  const [soloSinFirma, setSoloSinFirma] = useState(false)
   const [tecnicoFiltro, setTecnicoFiltro] = useState('')
   const [tabUbicacion, setTabUbicacion] = useState('areas')
   const [busqueda, setBusqueda] = useState('')
@@ -563,12 +564,14 @@ export default function Estadisticas() {
   const seleccionarTecnico = (nombreTecnico) => {
     setTecnicoFiltro(prev => (prev === nombreTecnico ? '' : nombreTecnico))
     setSoloFueraDeTiempo(false)
+    setSoloSinFirma(false)
     setTimeout(() => {
       tablaDetalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 60)
   }
 
   const verReportesFueraDeTiempo = (folioEspecifico = null) => {
+    setSoloSinFirma(false)
     if (folioEspecifico) {
       setSoloFueraDeTiempo(true)
       setBusqueda(folioEspecifico)
@@ -576,6 +579,16 @@ export default function Estadisticas() {
       setBusqueda('')
       setSoloFueraDeTiempo(prev => !prev)
     }
+    setTimeout(() => {
+      tablaDetalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }
+
+  const verReportesSinFirma = () => {
+    setSoloFueraDeTiempo(false)
+    setTecnicoFiltro('')
+    setBusqueda('')
+    setSoloSinFirma(prev => !prev)
     setTimeout(() => {
       tablaDetalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 60)
@@ -612,6 +625,7 @@ export default function Estadisticas() {
     setModuloFiltro(nuevoModulo)
     setFiltroLista('total')
     setSoloFueraDeTiempo(false)
+    setSoloSinFirma(false)
     setTecnicoFiltro('')
     if (nuevoModulo === 'semaforo') {
       setTabUbicacion('cruceros')
@@ -727,6 +741,7 @@ export default function Estadisticas() {
     return lista.filter(r => {
       if (moduloFiltro === 'todos' && filtroLista !== 'total' && r.tipo !== filtroLista) return false
       if (soloFueraDeTiempo && !r.fueraDeTiempo) return false
+      if (soloSinFirma && !(r.estado === 'resuelto' && !r.tieneFirma)) return false
       if (claveTecFiltro) {
         if (r.estado !== 'resuelto' && r.estado !== 'en_proceso') return false
         if (normalizarClaveTecnico(r.tecnicoNombre) !== claveTecFiltro) return false
@@ -744,7 +759,7 @@ export default function Estadisticas() {
         (r.sede || '').toLowerCase().includes(q)
       )
     })
-  }, [stats, moduloFiltro, filtroLista, soloFueraDeTiempo, tecnicoFiltro, busqueda])
+  }, [stats, moduloFiltro, filtroLista, soloFueraDeTiempo, soloSinFirma, tecnicoFiltro, busqueda])
 
   const filtrosPeriodo = [
     { id: 'dia', label: 'Día' },
@@ -1224,35 +1239,53 @@ export default function Estadisticas() {
                 </div>
               </div>
 
-              {/* Firmas de conformidad */}
-              <div style={CARD}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
-                    Firmas de conformidad
-                  </span>
-                  <FileCheck2 size={16} color={COLORS.doradoOscuro} />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
-                    {kpis.porcentajeFirma}%
-                  </span>
-                  <span style={{ fontSize: '0.78rem', color: COLORS.textMuted }}>
-                    ({kpis.resueltosConFirma} de {totales.resueltos} resueltos)
-                  </span>
-                </div>
-                <div style={{ width: '100%', height: '6px', backgroundColor: '#E5E7EB', borderRadius: '999px', overflow: 'hidden', marginTop: '0.5rem' }}>
-                  <div style={{ width: `${kpis.porcentajeFirma}%`, height: '100%', backgroundColor: COLORS.dorado }} />
-                </div>
-                {comparativa.tieneComparativa && (
-                  <div style={{ marginTop: '0.35rem' }}>
-                    <DeltaBadge
-                      valor={comparativa.deltaFirma}
-                      sufijo=" pts"
-                      etiqueta={comparativa.etiquetaAnterior}
-                    />
+              {/* Firmas de conformidad (clicable cuando faltan firmas en resueltos) */}
+              {(() => {
+                const sinFirmaCount = Math.max(0, (totales.resueltos || 0) - (kpis.resueltosConFirma || 0))
+                return (
+                  <div
+                    onClick={() => { if (sinFirmaCount > 0) verReportesSinFirma() }}
+                    title={sinFirmaCount > 0 ? 'Clic para ver los reportes resueltos que aún no tienen firma' : ''}
+                    style={{
+                      ...CARD,
+                      cursor: sinFirmaCount > 0 ? 'pointer' : 'default',
+                      border: soloSinFirma ? `1.5px solid ${COLORS.doradoOscuro}` : CARD.border
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                        Firmas de conformidad
+                      </span>
+                      <FileCheck2 size={16} color={COLORS.doradoOscuro} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                        {kpis.porcentajeFirma}%
+                      </span>
+                      <span style={{ fontSize: '0.78rem', color: COLORS.textMuted }}>
+                        ({kpis.resueltosConFirma} de {totales.resueltos} resueltos)
+                      </span>
+                    </div>
+                    <div style={{ width: '100%', height: '6px', backgroundColor: '#E5E7EB', borderRadius: '999px', overflow: 'hidden', marginTop: '0.5rem' }}>
+                      <div style={{ width: `${kpis.porcentajeFirma}%`, height: '100%', backgroundColor: COLORS.dorado }} />
+                    </div>
+                    {sinFirmaCount > 0 && (
+                      <div style={{ marginTop: '0.35rem', fontSize: '0.73rem', fontWeight: 700, color: COLORS.doradoOscuro, textDecoration: 'underline' }}>
+                        {soloSinFirma ? 'Quitar filtro sin firma' : `Ver ${sinFirmaCount} resuelto${sinFirmaCount === 1 ? '' : 's'} sin firma`}
+                      </div>
+                    )}
+                    {comparativa.tieneComparativa && (
+                      <div style={{ marginTop: '0.35rem' }}>
+                        <DeltaBadge
+                          valor={comparativa.deltaFirma}
+                          sufijo=" pts"
+                          etiqueta={comparativa.etiquetaAnterior}
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                )
+              })()}
             </div>
 
             {/* FILA 2: FLUJO DE REPORTES + TOP 5 INCIDENCIAS */}
@@ -2018,6 +2051,7 @@ export default function Estadisticas() {
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', color: COLORS.textMuted }}>
                     Mostrando {reportesFiltrados.length} de {totales.total} reportes
                     {soloFueraDeTiempo ? ` · Filtrado por fuera de tiempo (+${etiquetaSlaCorta})` : ''}
+                    {soloSinFirma ? ' · Filtrado por resueltos sin firma' : ''}
                     {tecnicoFiltro ? ` · Técnico: ${tecnicoFiltro}` : ''}
                   </p>
                 </div>
@@ -2039,6 +2073,24 @@ export default function Estadisticas() {
                       }}
                     >
                       Técnico: {tecnicoFiltro} ×
+                    </button>
+                  )}
+                  {((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
+                    <button
+                      type="button"
+                      onClick={() => setSoloSinFirma(prev => !prev)}
+                      style={{
+                        padding: '0.4rem 0.78rem',
+                        borderRadius: '8px',
+                        border: `1px solid ${soloSinFirma ? '#B45309' : '#FDE68A'}`,
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        backgroundColor: soloSinFirma ? '#B45309' : '#FFFBEB',
+                        color: soloSinFirma ? '#FFFFFF' : '#92400E'
+                      }}
+                    >
+                      Sin firma: {Math.max(0, (totales.resueltos || 0) - (kpis.resueltosConFirma || 0))}
                     </button>
                   )}
                   {(kpis.slaFuera > 0 || soloFueraDeTiempo) && (
@@ -2171,7 +2223,7 @@ export default function Estadisticas() {
                               {r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                              {r.solicitante || '—'}
+                              {r.solicitante ? String(r.solicitante).toUpperCase() : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                               <div>{lineaPrincipalUbicacion}</div>

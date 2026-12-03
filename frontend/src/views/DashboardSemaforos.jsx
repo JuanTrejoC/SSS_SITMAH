@@ -18,7 +18,7 @@ export default function DashboardSemaforos() {
   const [reportes, setReportes] = useState([])
   const [busqueda, setBusqueda] = useState('')
   const [estadoFiltro, setEstadoFiltro] = useState('Pendiente')
-  const [tipoFiltroFecha, setTipoFiltroFecha] = useState('mes')
+  const [tipoFiltroFecha, setTipoFiltroFecha] = useState('todos')
   const [diaFiltro, setDiaFiltro] = useState('')
   const [semanaFiltro, setSemanaFiltro] = useState('')
   const [mesFiltro, setMesFiltro] = useState('')
@@ -478,8 +478,8 @@ export default function DashboardSemaforos() {
         if (anioFiltro) url += `anio=${anioFiltro}&`
       }
       if (estadoFiltro !== 'Todos') {
-        const mapEstado = { 'Pendiente': 'abierto', 'En Proceso': 'en_proceso', 'Resuelto': 'resuelto' }
-        url += `estado=${mapEstado[estadoFiltro]}&`
+        const mapEstado = { 'Pendiente': 'abierto', 'En Proceso': 'en_proceso', 'Resuelto': 'resuelto', 'Sin Firma': 'resuelto' }
+        if (mapEstado[estadoFiltro]) url += `estado=${mapEstado[estadoFiltro]}&`
       }
       if (busqueda) url += `keyword=${encodeURIComponent(busqueda)}&`
       if (incluirImagenes) url += `incluirImagenes=true&`
@@ -536,7 +536,8 @@ export default function DashboardSemaforos() {
     const coincideEstado = estadoFiltro === 'Todos' ||
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
-      (estadoFiltro === 'Resuelto' && r.estado === 'resuelto')
+      (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
 
     return coincideBusqueda && coincideEstado
   })
@@ -632,7 +633,7 @@ export default function DashboardSemaforos() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
                 <label style={{ fontSize: '0.825rem', fontWeight: '600', color: '#4B5563', margin: 0, display: 'flex', alignItems: 'center' }}>
                   <i className="fa-solid fa-calendar-days" style={{ marginRight: '0.35rem', color: '#BC955B' }}></i>
-                  {tipoFiltroFecha === 'dia' ? 'Por Día' : tipoFiltroFecha === 'semana' ? 'Por Semana' : 'Mes y Año'}
+                  {tipoFiltroFecha === 'todos' ? 'Todos los reportes' : tipoFiltroFecha === 'dia' ? 'Por Día' : tipoFiltroFecha === 'semana' ? 'Por Semana' : 'Mes y Año'}
                   {((tipoFiltroFecha === 'dia' && diaFiltro) ||
                     (tipoFiltroFecha === 'semana' && semanaFiltro) ||
                     (tipoFiltroFecha === 'mes' && (mesFiltro || anioFiltro))) && (
@@ -702,9 +703,43 @@ export default function DashboardSemaforos() {
                   >
                     Mes
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => cambiarTipoFiltroFecha('todos')}
+                    style={{
+                      border: 'none',
+                      padding: '2px 8px',
+                      fontSize: '0.725rem',
+                      fontWeight: tipoFiltroFecha === 'todos' ? '600' : '500',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      backgroundColor: tipoFiltroFecha === 'todos' ? '#691B31' : 'transparent',
+                      color: tipoFiltroFecha === 'todos' ? '#FFFFFF' : '#6B7280',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    Todos
+                  </button>
                 </div>
               </div>
 
+              {tipoFiltroFecha === 'todos' && (
+                <div
+                  style={{
+                    width: '100%',
+                    padding: '0.6rem 0.8rem',
+                    border: '1px solid #D1D5DB',
+                    borderRadius: '10px',
+                    backgroundColor: '#F8FAFC',
+                    fontSize: '0.875rem',
+                    color: '#4B5563',
+                    fontWeight: '500',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  Mostrando todos los reportes (sin filtro de fecha)
+                </div>
+              )}
               {tipoFiltroFecha === 'dia' && (
                 <input
                   type="date"
@@ -826,6 +861,7 @@ export default function DashboardSemaforos() {
                 <option value="Pendiente">Pendientes</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Resuelto">Resueltos</option>
+                <option value="Sin Firma">Resueltos sin firma</option>
               </select>
             </div>
           </div>
@@ -955,7 +991,7 @@ export default function DashboardSemaforos() {
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                          {r.jefeTurno || r.jefe_turno || '—'}
+                          {(r.jefeTurno || r.jefe_turno) ? String(r.jefeTurno || r.jefe_turno).toUpperCase() : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                           {r.origen || '—'}
@@ -1002,6 +1038,27 @@ export default function DashboardSemaforos() {
                             <option value="en_proceso">En Proceso (Falta firma)</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
+                          {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
+                            <div style={{ marginTop: '0.25rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => abrirDetalle(r)}
+                                title="Clic para abrir el detalle y agregar la firma de conformidad"
+                                style={{
+                                  fontSize: '0.7rem',
+                                  color: '#B45309',
+                                  backgroundColor: '#FEF3C7',
+                                  border: '1px solid #FDE68A',
+                                  borderRadius: '6px',
+                                  padding: '0.12rem 0.45rem',
+                                  fontWeight: '700',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Sin firma · Agregar
+                              </button>
+                            </div>
+                          )}
                           {r.modificado && (
                             <div style={{ fontSize: '0.7rem', color: '#B45309', fontWeight: '700', marginTop: '0.2rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                               <FaEdit /> Modificado
@@ -1075,7 +1132,7 @@ export default function DashboardSemaforos() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
-                <div><strong>Nombre de quien reporta:</strong> {verDetalle.jefeTurno || verDetalle.jefe_turno || '—'}</div>
+                <div><strong>Nombre de quien reporta:</strong> {(verDetalle.jefeTurno || verDetalle.jefe_turno) ? String(verDetalle.jefeTurno || verDetalle.jefe_turno).toUpperCase() : '—'}</div>
                 <div><strong>Origen del Reporte:</strong> {verDetalle.origen || '—'}</div>
                 <div><strong>Crucero Afectado:</strong> {verDetalle.crucero?.nombre || '—'}</div>
                 <div><strong>Tipo de Falla:</strong> {obtenerTextoFalla(verDetalle)}</div>

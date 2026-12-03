@@ -11,14 +11,17 @@ function borrarArchivo(nombre) {
   fs.promises.unlink(ruta).catch(() => {});
 }
 
+const normalizarNombreMayus = (val) =>
+  typeof val === 'string' ? val.trim().replace(/\s+/g, ' ').toUpperCase() : '';
+
 async function sincronizarResguardosPendientes() {
   try {
     const mobiliarios = await prisma.inventarioMobiliario.findMany({
       where: { nombreResguardante: { not: '' } }
     });
     for (const m of mobiliarios) {
-      const resp = (m.nombreResguardante || '').trim();
-      if (!resp || resp.toUpperCase() === 'N/A') continue;
+      const resp = normalizarNombreMayus(m.nombreResguardante);
+      if (!resp || resp === 'N/A') continue;
       const existe = await prisma.resguardo.findFirst({ where: { mobiliarioId: m.id } });
       if (!existe) {
         const tituloBien = (m.bien || 'MOBILIARIO').toUpperCase();
@@ -82,10 +85,10 @@ async function sincronizarResguardosPendientes() {
     });
 
     for (const eq of equipos) {
-      const resp = (eq.responsable || '').trim();
-      const nombreResp = (resp && resp.toUpperCase() !== 'N/A' && !resp.toLowerCase().includes('área tecnológica'))
+      const resp = normalizarNombreMayus(eq.responsable);
+      const nombreResp = (resp && resp !== 'N/A' && !resp.toLowerCase().includes('área tecnológica'))
         ? resp
-        : (eq.areaUbicacion ? `Responsable ${eq.areaUbicacion}` : 'Por Asignar');
+        : (eq.areaUbicacion ? normalizarNombreMayus(`RESPONSABLE ${eq.areaUbicacion}`) : 'POR ASIGNAR');
 
       const tipoLabel = eq.tipo ? eq.tipo.replace(/_/g, ' ').toUpperCase() : 'EQUIPO TECNOLÓGICO';
       const titulo = `${tipoLabel} ${eq.marca || ''} ${eq.modelo || ''}`.trim();
@@ -185,14 +188,15 @@ async function listar(req, res) {
 async function crear(req, res) {
   try {
     const { tipoInventario, itemId, nombreResguardante, cargo, direccion, area, observaciones, descripcionPdf, numeroSeriePdf } = req.body;
+    const nombreResguardanteNorm = normalizarNombreMayus(nombreResguardante);
     
-    if (!tipoInventario || !itemId || !nombreResguardante) {
+    if (!tipoInventario || !itemId || !nombreResguardanteNorm) {
       return fail(res, 'Datos incompletos', 400);
     }
 
     const data = {
       tipoInventario,
-      nombreResguardante,
+      nombreResguardante: nombreResguardanteNorm,
       cargo: cargo || null,
       direccion: direccion || null,
       area: area || direccion || '',
@@ -223,7 +227,7 @@ async function crear(req, res) {
 
     // Evita duplicar el resguardo activo de la misma persona y el mismo bien
     const existente = await prisma.resguardo.findFirst({
-      where: { [campoItem]: Number(itemId), nombreResguardante, estado: 'Activo' },
+      where: { [campoItem]: Number(itemId), nombreResguardante: nombreResguardanteNorm, estado: 'Activo' },
       include: {
         mobiliario: true,
         equipoTecnologico: { include: { componentes: true } },

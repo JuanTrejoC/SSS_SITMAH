@@ -345,7 +345,7 @@ export default function InventarioMobiliario() {
                   </div>
                 </td>
                 <td style={{ padding: '1rem' }}>
-                  <span style={{ fontWeight: '600', color: '#1E293B' }}>{m.nombreResguardante}</span>
+                  <span style={{ fontWeight: '600', color: '#1E293B' }}>{(m.nombreResguardante || '').toUpperCase()}</span>
                   {m.cargo && <><br/><span style={{ fontSize: '0.75rem', color: '#64748B' }}>{m.cargo}</span></>}
                   {m.direccion && <><br/><span style={{ fontSize: '0.75rem', color: '#BC955B' }}>{m.direccion}</span></>}
                 </td>

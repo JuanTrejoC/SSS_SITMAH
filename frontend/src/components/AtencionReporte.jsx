@@ -20,6 +20,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   const [guardando, setGuardando] = useState(false)
   const [modoEdicionResuelto, setModoEdicionResuelto] = useState(false)
   const [cambiarFirma, setCambiarFirma] = useState(false)
+  const [agregandoFirmaPendiente, setAgregandoFirmaPendiente] = useState(false)
 
   const pad2 = (n) => String(n).padStart(2, '0')
 
@@ -94,6 +95,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     setHayFirma(false)
     setModoEdicionResuelto(false)
     setCambiarFirma(false)
+    setAgregandoFirmaPendiente(false)
     setCamaraAbierta(false)
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
@@ -119,14 +121,14 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
   // Inicializar canvas de firma
   useEffect(() => {
-    if (reporte.estado !== 'resuelto' || (modoEdicionResuelto && cambiarFirma)) {
+    if (reporte.estado !== 'resuelto' || (modoEdicionResuelto && cambiarFirma) || agregandoFirmaPendiente) {
       const canvas = canvasRef.current
       if (canvas) {
         const ctx = canvas.getContext('2d')
         configurarCanvasCtx(ctx)
       }
     }
-  }, [reporte.estado, reporte.id, modoEdicionResuelto, cambiarFirma])
+  }, [reporte.estado, reporte.id, modoEdicionResuelto, cambiarFirma, agregandoFirmaPendiente])
 
   // Métodos de dibujo en Canvas (Mouse y Touch) con escala precisa
   const getCoordinates = (e, canvas) => {
@@ -311,6 +313,61 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   const obtenerEndpointModificar = () => {
     if (tipo === 'semaforo') return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/modificar-resuelto`
     return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/modificar-resuelto`
+  }
+
+  const obtenerEndpointFirma = () => {
+    if (tipo === 'oficina') return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/firma`
+    if (tipo === 'infraestructura') return `${apiBaseUrl}/api/admin/reportes/infraestructura/${reporte.id}/firma`
+    return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/firma`
+  }
+
+  // Agregar firma de conformidad faltante a un reporte ya resuelto (sin consumir la modificación única)
+  const guardarFirmaPendiente = async () => {
+    if (!hayFirma || !canvasRef.current) {
+      Swal.fire({
+        title: 'Firma requerida',
+        text: 'Por favor dibuja la firma de conformidad en el recuadro antes de guardar.',
+        icon: 'warning',
+        confirmButtonColor: '#BC955B'
+      })
+      return
+    }
+
+    setGuardando(true)
+    try {
+      const firmaBase64 = canvasRef.current.toDataURL('image/png')
+      const res = await fetch(obtenerEndpointFirma(), {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${currentUser?.token}`
+        },
+        body: JSON.stringify({ firma_satisfaccion: firmaBase64 })
+      })
+      const json = await res.json()
+      if (res.ok && json.ok) {
+        Swal.fire({
+          title: '¡Firma guardada!',
+          text: 'La firma de conformidad se registró correctamente en el reporte.',
+          icon: 'success',
+          timer: 1800,
+          showConfirmButton: false
+        })
+        setAgregandoFirmaPendiente(false)
+        setHayFirma(false)
+        notificarCambioReporte()
+        if (onActualizado) {
+          onActualizado(json.data)
+        }
+      } else {
+        Swal.fire('Error', json.error || 'No se pudo guardar la firma.', 'error')
+      }
+    } catch (err) {
+      console.error('Error al guardar firma pendiente:', err)
+      Swal.fire('Error de red', 'No se pudo conectar con el servidor para guardar la firma.', 'error')
+    } finally {
+      setGuardando(false)
+    }
   }
 
   // Guardar atención como En Proceso cuando solo falta la firma de conformidad
@@ -1093,8 +1150,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             </div>
           )}
 
-          {/* FIRMA DE SATISFACCIÓN (DEBAJO DE LA FOTO) */}
-          {reporte.firmaSatisfaccion && (
+          {/* FIRMA DE SATISFACCIÓN (DEBAJO DE LA FOTO) O CAPTURA DE FIRMA FALTANTE */}
+          {reporte.firmaSatisfaccion ? (
             <div style={{ gridColumn: '1 / -1', marginTop: '0.65rem' }}>
               <strong style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem', color: '#111827' }}>
                 Firma de Conformidad / Satisfacción:
@@ -1105,6 +1162,133 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
                   alt="Firma de conformidad"
                   style={{ maxHeight: '100px', maxWidth: '100%', objectFit: 'contain', display: 'block' }}
                 />
+              </div>
+            </div>
+          ) : (
+            <div style={{ gridColumn: '1 / -1', marginTop: '0.65rem' }}>
+              <div style={{
+                backgroundColor: '#FFFBEB',
+                border: '1px solid #FDE68A',
+                borderRadius: '10px',
+                padding: '0.85rem 1rem'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+                  <div>
+                    <strong style={{ display: 'block', fontSize: '0.88rem', color: '#92400E' }}>
+                      Sin firma de conformidad registrada
+                    </strong>
+                    <span style={{ fontSize: '0.78rem', color: '#B45309' }}>
+                      Puedes recabar y guardar la firma faltante directamente sin modificar el resto del reporte.
+                    </span>
+                  </div>
+                  {!agregandoFirmaPendiente && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgregandoFirmaPendiente(true)
+                        setHayFirma(false)
+                      }}
+                      style={{
+                        backgroundColor: '#691B31',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        padding: '0.5rem 1rem',
+                        borderRadius: '8px',
+                        fontSize: '0.82rem',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem'
+                      }}
+                    >
+                      <FaSignature size={13} /> Agregar Firma
+                    </button>
+                  )}
+                </div>
+
+                {agregandoFirmaPendiente && (
+                  <div style={{ marginTop: '0.85rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#374151' }}>
+                        Captura la firma de conformidad:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={limpiarFirma}
+                        style={{ background: 'none', border: 'none', color: '#DC2626', fontSize: '0.775rem', fontWeight: '600', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                      >
+                        <FaTrash size={11} /> Limpiar Firma
+                      </button>
+                    </div>
+                    <div style={{ backgroundColor: 'white', borderRadius: '10px', border: '1px solid #D1D5DB', overflow: 'hidden', textAlign: 'center', position: 'relative' }}>
+                      <canvas
+                        ref={canvasRef}
+                        width={540}
+                        height={130}
+                        onMouseDown={iniciarDibujo}
+                        onMouseMove={dibujar}
+                        onMouseUp={terminarDibujo}
+                        onMouseLeave={terminarDibujo}
+                        onTouchStart={iniciarDibujo}
+                        onTouchMove={dibujar}
+                        onTouchEnd={terminarDibujo}
+                        style={{ width: '100%', height: '130px', cursor: 'crosshair', touchAction: 'none', display: 'block' }}
+                      />
+                      {!hayFirma && (
+                        <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', pointerEvents: 'none', color: '#94A3B8', fontSize: '0.85rem', fontWeight: '500', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <FaSignature size={15} /> Firme aquí con mouse o dedo
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.65rem' }}>
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={() => {
+                          setAgregandoFirmaPendiente(false)
+                          setHayFirma(false)
+                        }}
+                        style={{
+                          backgroundColor: '#F3F4F6',
+                          color: '#374151',
+                          border: '1px solid #D1D5DB',
+                          padding: '0.45rem 0.95rem',
+                          borderRadius: '8px',
+                          fontSize: '0.82rem',
+                          fontWeight: '600',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={guardarFirmaPendiente}
+                        style={{
+                          backgroundColor: '#059669',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          padding: '0.45rem 1.15rem',
+                          borderRadius: '8px',
+                          fontSize: '0.82rem',
+                          fontWeight: '700',
+                          cursor: guardando ? 'not-allowed' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.4rem'
+                        }}
+                      >
+                        {guardando ? (
+                          <><i className="fa-solid fa-spinner fa-spin"></i> Guardando...</>
+                        ) : (
+                          <><FaSave size={12} /> Guardar Firma</>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -72,7 +72,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteOficina.create({
     data: {
       folio,
-      solicitante: data.solicitante,
+      solicitante: data.solicitante.trim().replace(/\s+/g, ' ').toUpperCase(),
       areaId: data.area_id,
       cargoId: cargoId,
       email: data.email,
@@ -549,7 +549,7 @@ async function modificarResuelto(req, res) {
     modificadoAt: new Date(),
   };
 
-  if (solicitante !== undefined) data.solicitante = solicitante;
+  if (solicitante !== undefined) data.solicitante = solicitante.trim().replace(/\s+/g, ' ').toUpperCase();
   if (area_id !== undefined) data.areaId = area_id;
   if (finalCargoId !== undefined) data.cargoId = finalCargoId;
   if (email !== undefined) data.email = email;
@@ -604,12 +604,16 @@ async function asignarEquipoTecnologico(req, res) {
     return fail(res, 'El equipo a asignar no está disponible o no está en Stock');
   }
 
+  const responsableNorm = typeof responsable === 'string' && responsable.trim()
+    ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    : null;
+
   await prisma.$transaction(async (tx) => {
     await tx.equipoTecnologico.update({
       where: { id: equipoNuevo.id },
       data: {
         estatus: 'Activo',
-        responsable: responsable || null,
+        responsable: responsableNorm,
         cargoResponsable: cargoResponsable || null,
         areaUbicacion: areaUbicacion || null,
         direccion: direccion || null,
@@ -624,7 +628,7 @@ async function asignarEquipoTecnologico(req, res) {
         reporteId: reporteId,
         estadoAnterior: reporte.estado,
         estadoNuevo: reporte.estado,
-        comentario: `Se asignó el equipo tecnológico (Inv: ${equipoNuevo.numeroInventario || 'S/N'}, Serie: ${equipoNuevo.numeroSerie || 'S/N'}) a ${responsable || 'N/A'}.`
+        comentario: `Se asignó el equipo tecnológico (Inv: ${equipoNuevo.numeroInventario || 'S/N'}, Serie: ${equipoNuevo.numeroSerie || 'S/N'}) a ${responsableNorm || 'N/A'}.`
       }
     });
 
@@ -781,6 +785,37 @@ async function desasignarEquipoTecnologico(req, res) {
   ok(res, { message: 'Operación revertida exitosamente' });
 }
 
+async function agregarFirma(req, res) {
+  const id = Number(req.params.id);
+  const firma = typeof req.body?.firma_satisfaccion === 'string' ? req.body.firma_satisfaccion.trim() : '';
+  if (!firma) {
+    return fail(res, 'Debes capturar una firma de conformidad válida.', 400);
+  }
+
+  const actual = await prisma.reporteOficina.findUnique({ where: { id } });
+  if (!actual) return fail(res, 'Reporte no encontrado', 404);
+  if (actual.firmaSatisfaccion && actual.firmaSatisfaccion.trim()) {
+    return fail(res, 'Este reporte ya cuenta con firma de conformidad registrada.', 400);
+  }
+
+  const reporte = await prisma.reporteOficina.update({
+    where: { id },
+    data: { firmaSatisfaccion: firma },
+    include: includeDetalle
+  });
+
+  await registrarHistorial({
+    usuarioId: req.usuario.id,
+    tipoReporte: 'oficina',
+    reporteId: id,
+    estadoAnterior: actual.estado,
+    estadoNuevo: actual.estado,
+    comentario: `Firma de conformidad agregada por ${req.usuario.nombre || req.usuario.username}`,
+  });
+
+  ok(res, reporte);
+}
+
 module.exports = {
   desasignarEquipoTecnologico,
   crear,
@@ -789,6 +824,7 @@ module.exports = {
   obtener,
   cambiarEstado,
   modificarResuelto,
+  agregarFirma,
   eliminar,
   exportar,
   asignarPieza,

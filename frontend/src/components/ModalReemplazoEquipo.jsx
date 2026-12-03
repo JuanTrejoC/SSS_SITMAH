@@ -132,7 +132,7 @@ export default function ModalReemplazoEquipo({ isOpen, onClose, reporteId, onSuc
                 placeholder='-- Buscar Equipo Activo --'
                 options={equiposActivos.map(eq => ({
                   value: eq.id,
-                  label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable || 'Sin asignar'}`,
+                  label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? eq.responsable.toUpperCase() : 'Sin asignar'}`,
                   searchTerms: [eq.tipo, eq.marca, eq.modelo, eq.numeroInventario, eq.numeroSerie, eq.responsable].filter(Boolean)
                 }))}
               />

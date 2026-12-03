@@ -95,7 +95,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteOficina.create({
     data: {
       folio,
-      solicitante: data.solicitante,
+      solicitante: data.solicitante.trim().replace(/\s+/g, ' ').toUpperCase(),
       areaId: data.area_id,
       cargoId: cargoId,
       email: data.email,
@@ -467,12 +467,44 @@ async function actualizarEstadoPiezaReemplazada(req, res) {
   ok(res, actualizada);
 }
 
+async function agregarFirma(req, res) {
+  const id = Number(req.params.id);
+  const firma = typeof req.body?.firma_satisfaccion === 'string' ? req.body.firma_satisfaccion.trim() : '';
+  if (!firma) {
+    return fail(res, 'Debes capturar una firma de conformidad válida.', 400);
+  }
+
+  const actual = await prisma.reporteOficina.findFirst({ where: { id, ...filtroSoloInfra } });
+  if (!actual) return fail(res, 'Reporte de infraestructura no encontrado', 404);
+  if (actual.firmaSatisfaccion && actual.firmaSatisfaccion.trim()) {
+    return fail(res, 'Este reporte ya cuenta con firma de conformidad registrada.', 400);
+  }
+
+  const reporte = await prisma.reporteOficina.update({
+    where: { id },
+    data: { firmaSatisfaccion: firma },
+    include: includeDetalle
+  });
+
+  await registrarHistorial({
+    usuarioId: req.usuario.id,
+    tipoReporte: 'oficina',
+    reporteId: id,
+    estadoAnterior: actual.estado,
+    estadoNuevo: actual.estado,
+    comentario: `Firma de conformidad agregada por ${req.usuario.nombre || req.usuario.username}`,
+  });
+
+  ok(res, reporte);
+}
+
 module.exports = {
   crear,
   resumen,
   listar,
   obtener,
   cambiarEstado,
+  agregarFirma,
   eliminar,
   exportar,
   asignarPieza,

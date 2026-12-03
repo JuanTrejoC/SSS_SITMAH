@@ -893,7 +893,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "INSPECTOR MATUTINO 8"
   },
   {
-    "nombre": "Lesly",
+    "nombre": "LESLY",
     "cargo": "Técnico Especializado",
     "direccion": "Dirección de Operación y Supervisión",
     "areaFuncional": "INSPECTOR MATUTINO 9"
