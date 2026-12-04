@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import NotificationCenter from './NotificationCenter';
 import BuscadorGlobalModal from './BuscadorGlobalModal';
 import ThemeToggle from '../ThemeToggle';
+import DecoracionFestiva from '../DecoracionFestiva/DecoracionFestiva';
 import logoNuevo from '../../assets/logoSSS.png';
 import './Header.css';
 
@@ -122,6 +123,7 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
 
   return (
     <header className="app-header">
+      <DecoracionFestiva conUsuario={Boolean(user)} />
       <div className="app-header__inner">
         
         <div className="app-header__left">
