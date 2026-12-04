@@ -19,7 +19,8 @@ const DecoracionFestiva = memo(function DecoracionFestiva({ festividad, conUsuar
     return null;
   }
 
-  const { AlaLateral, EsquinaLateral, ColgantesCentrales, vehiculo } = tema;
+  const { AlaLateral, EsquinaLateral, ColgantesCentrales, escenaAnimada, vehiculo } = tema;
+  const EscenaComponente = escenaAnimada?.Componente || null;
 
   return (
     <div
@@ -55,7 +56,14 @@ const DecoracionFestiva = memo(function DecoracionFestiva({ festividad, conUsuar
         </div>
       )}
 
-      {vehiculo && <VehiculoFestivo {...vehiculo} />}
+      {EscenaComponente && (
+        <EscenaComponente
+          duracionSegundos={escenaAnimada.duracionSegundos}
+          pausaSegundos={escenaAnimada.pausaSegundos}
+        />
+      )}
+
+      {!EscenaComponente && vehiculo && <VehiculoFestivo {...vehiculo} />}
     </div>
   );
 });
