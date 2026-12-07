@@ -14,6 +14,35 @@ function borrarArchivo(nombre) {
 const normalizarNombreMayus = (val) =>
   typeof val === 'string' ? val.trim().replace(/\s+/g, ' ').toUpperCase() : '';
 
+const recortar = (val, maxLen) => {
+  if (val === null || val === undefined) return val;
+  const s = String(val);
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+};
+
+// Construye numero_serie_pdf respetando el límite VARCHAR(100) sin partir líneas a la mitad
+const construirSerieSegura = (seriesArr = [], fallback = 'S/S', maxLen = 100) => {
+  if (!Array.isArray(seriesArr) || seriesArr.length === 0) {
+    return recortar(String(fallback || 'S/S').trim() || 'S/S', maxLen);
+  }
+  const completo = seriesArr.join('\n');
+  if (completo.length <= maxLen) return completo;
+
+  const caben = [];
+  let largo = 0;
+  for (const linea of seriesArr) {
+    const extra = (caben.length > 0 ? 1 : 0) + linea.length;
+    if (largo + extra <= maxLen) {
+      caben.push(linea);
+      largo += extra;
+    } else {
+      break;
+    }
+  }
+  if (caben.length > 0) return caben.join('\n');
+  return recortar(seriesArr[0], maxLen);
+};
+
 const TITULOS_PERSONA = new Set(['ing', 'lic', 'arq', 'mtro', 'mtra', 'dr', 'dra', 'c', 'cp', 'tec']);
 
 const normalizarClaveIdentidad = (val) => {
@@ -128,7 +157,8 @@ async function ejecutarSincronizacionResguardos() {
 
     // 3. Sincronizar Mobiliario (solo escribe en BD cuando realmente hay diferencias)
     for (const m of mobiliarios) {
-      const resp = normalizarNombreMayus(m.nombreResguardante);
+      try {
+      const resp = recortar(normalizarNombreMayus(m.nombreResguardante), 150);
       const activosMob = porMobiliario.get(m.id) || [];
 
       if (!resp || resp === 'N/A') {
@@ -143,7 +173,7 @@ async function ejecutarSincronizacionResguardos() {
       if (m.numeroInventario) lineas.push(`No. de Inventario: ${m.numeroInventario}`);
       if (m.descripcion) lineas.push(m.descripcion);
       const descripcionFinal = `${tituloBien}\n\n${lineas.join('\n')}`;
-      const serieFinal = m.numeroSerie || 'S/S';
+      const serieFinal = recortar(m.numeroSerie || 'S/S', 100);
 
       const claveResp = normalizarClaveIdentidad(resp);
       const delActual = activosMob.filter(r => normalizarClaveIdentidad(r.nombreResguardante) === claveResp);
@@ -154,9 +184,9 @@ async function ejecutarSincronizacionResguardos() {
         if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
 
         if (!principal.archivoFirmado) {
-          const cargoNuevo = m.cargo || principal.cargo || '';
-          const dirNueva = m.direccion || principal.direccion || '';
-          const areaNueva = m.direccion || principal.area || '';
+          const cargoNuevo = recortar(m.cargo || principal.cargo || '', 150);
+          const dirNueva = recortar(m.direccion || principal.direccion || '', 150);
+          const areaNueva = recortar(m.direccion || principal.area || '', 150);
           const cambio =
             principal.nombreResguardante !== resp ||
             (principal.cargo || '') !== cargoNuevo ||
@@ -191,9 +221,9 @@ async function ejecutarSincronizacionResguardos() {
             where: { id: reutilizar.id },
             data: {
               nombreResguardante: resp,
-              cargo: m.cargo || '',
-              direccion: m.direccion || '',
-              area: m.direccion || '',
+              cargo: recortar(m.cargo || '', 150),
+              direccion: recortar(m.direccion || '', 150),
+              area: recortar(m.direccion || '', 150),
               descripcionPdf: descripcionFinal,
               numeroSeriePdf: serieFinal
             }
@@ -204,9 +234,9 @@ async function ejecutarSincronizacionResguardos() {
               tipoInventario: 'mobiliario',
               mobiliarioId: m.id,
               nombreResguardante: resp,
-              cargo: m.cargo || '',
-              direccion: m.direccion || '',
-              area: m.direccion || '',
+              cargo: recortar(m.cargo || '', 150),
+              direccion: recortar(m.direccion || '', 150),
+              area: recortar(m.direccion || '', 150),
               descripcionPdf: descripcionFinal,
               numeroSeriePdf: serieFinal,
               fechaPrestamo: m.createdAt || new Date(),
@@ -215,14 +245,21 @@ async function ejecutarSincronizacionResguardos() {
           });
         }
       }
+      } catch (mobErr) {
+        console.warn(`Advertencia sincronizando mobiliario id=${m.id}:`, mobErr.message || mobErr);
+      }
     }
 
     // 4. Sincronizar Equipos Tecnológicos principales (solo escribe en BD cuando hay diferencias)
     for (const eq of equipos) {
+      try {
       const resp = normalizarNombreMayus(eq.responsable);
-      const nombreResp = (resp && resp !== 'N/A' && !resp.toLowerCase().includes('área tecnológica'))
-        ? resp
-        : (eq.areaUbicacion ? normalizarNombreMayus(`RESPONSABLE ${eq.areaUbicacion}`) : 'POR ASIGNAR');
+      const nombreResp = recortar(
+        (resp && resp !== 'N/A' && !resp.toLowerCase().includes('área tecnológica'))
+          ? resp
+          : (eq.areaUbicacion ? normalizarNombreMayus(`RESPONSABLE ${eq.areaUbicacion}`) : 'POR ASIGNAR'),
+        150
+      );
 
       const tipoLabel = eq.tipo ? eq.tipo.replace(/_/g, ' ').toUpperCase() : 'EQUIPO TECNOLÓGICO';
       const titulo = `${tipoLabel} ${eq.marca || ''} ${eq.modelo || ''}`.trim();
@@ -255,7 +292,7 @@ async function ejecutarSincronizacionResguardos() {
           }
         });
       }
-      const numeroSerieFinal = seriesArr.length > 0 ? seriesArr.join('\n') : (eq.numeroSerie || 'S/S');
+      const numeroSerieFinal = construirSerieSegura(seriesArr, eq.numeroSerie || 'S/S', 100);
       const descripcionFinal = `${titulo}\n\n${lineas.join('\n')}`;
 
       const activosEq = porEquipo.get(eq.id) || [];
@@ -268,9 +305,9 @@ async function ejecutarSincronizacionResguardos() {
         if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
 
         if (!principal.archivoFirmado) {
-          const cargoNuevo = eq.cargoResponsable || principal.cargo || '';
-          const dirNueva = eq.direccion || principal.direccion || '';
-          const areaNueva = eq.direccion || principal.area || '';
+          const cargoNuevo = recortar(eq.cargoResponsable || principal.cargo || '', 150);
+          const dirNueva = recortar(eq.direccion || principal.direccion || '', 150);
+          const areaNueva = recortar(eq.direccion || principal.area || '', 150);
           const cambio =
             principal.nombreResguardante !== nombreResp ||
             (principal.cargo || '') !== cargoNuevo ||
@@ -307,9 +344,9 @@ async function ejecutarSincronizacionResguardos() {
               descripcionPdf: descripcionFinal,
               numeroSeriePdf: numeroSerieFinal,
               nombreResguardante: nombreResp,
-              cargo: eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''),
-              direccion: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
-              area: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H'
+              cargo: recortar(eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''), 150),
+              direccion: recortar(eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H', 150),
+              area: recortar(eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H', 150)
             }
           });
         } else {
@@ -318,9 +355,9 @@ async function ejecutarSincronizacionResguardos() {
               tipoInventario: 'tecnologico',
               equipoTecnologicoId: eq.id,
               nombreResguardante: nombreResp,
-              cargo: eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''),
-              direccion: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
-              area: eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H',
+              cargo: recortar(eq.cargoResponsable || (eq.areaUbicacion ? 'Responsable de Ubicación' : ''), 150),
+              direccion: recortar(eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H', 150),
+              area: recortar(eq.direccion || eq.areaUbicacion || 'Operación SITRAC-H', 150),
               descripcionPdf: descripcionFinal,
               numeroSeriePdf: numeroSerieFinal,
               fechaPrestamo: new Date(),
@@ -328,6 +365,9 @@ async function ejecutarSincronizacionResguardos() {
             }
           });
         }
+      }
+      } catch (eqErr) {
+        console.warn(`Advertencia sincronizando equipo id=${eq.id}:`, eqErr.message || eqErr);
       }
     }
   } catch (err) {
@@ -377,13 +417,13 @@ async function crear(req, res) {
 
     const data = {
       tipoInventario,
-      nombreResguardante: nombreResguardanteNorm,
-      cargo: cargo || null,
-      direccion: direccion || null,
-      area: area || direccion || '',
+      nombreResguardante: recortar(nombreResguardanteNorm, 150),
+      cargo: cargo ? recortar(cargo, 150) : null,
+      direccion: direccion ? recortar(direccion, 150) : null,
+      area: recortar(area || direccion || '', 150),
       observaciones,
       descripcionPdf,
-      numeroSeriePdf
+      numeroSeriePdf: numeroSeriePdf ? recortar(numeroSeriePdf, 100) : numeroSeriePdf
     };
 
     if (tipoInventario === 'mobiliario') {

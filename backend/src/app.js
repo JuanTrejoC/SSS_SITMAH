@@ -14,6 +14,8 @@ const evidenciaRoutes = require('./routes/evidenciaRoutes');
 const inventarioRoutes = require('./routes/inventarioRoutes');
 const equipoTecnologicoRoutes = require('./routes/equipoTecnologicoRoutes');
 const resguardoRoutes = require('./routes/resguardoRoutes');
+const { obtenerTemaPublico } = require('./controllers/configSistemaController');
+const asyncHandler = require('./utils/asyncHandler');
 
 const app = express();
 
@@ -53,6 +55,8 @@ app.use(express.urlencoded({ extended: true }));
 app.get('/api/health', (req, res) => {
   ok(res, { message: 'SITRAC-H API funcionando' });
 });
+
+app.get('/api/config/tema', asyncHandler(obtenerTemaPublico));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/catalogos', catalogoRoutes);

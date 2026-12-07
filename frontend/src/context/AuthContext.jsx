@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { API_BASE_URL } from '../config'
+import { aplicarEscalaGrisesDOM, leerTemaCacheado, sincronizarTemaGlobal } from '../utils/temaGlobal'
 
 /* eslint-disable react-refresh/only-export-components */
 
@@ -21,6 +22,35 @@ export const AuthProvider = ({ children }) => {
   // Referencias para evitar bucles infinitos de renovación
   const ultimaRenovacionRef = useRef(0)
   const renovandoRef = useRef(false)
+
+  // Sincronización global de escala de grises para TODOS los usuarios (controlada exclusivamente por el administrador)
+  useEffect(() => {
+    aplicarEscalaGrisesDOM(leerTemaCacheado())
+    sincronizarTemaGlobal()
+
+    const handleFocus = () => {
+      sincronizarTemaGlobal()
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sincronizarTemaGlobal()
+      }
+    }
+
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisibility)
+    const intervalo = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sincronizarTemaGlobal()
+      }
+    }, 20000)
+
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      clearInterval(intervalo)
+    }
+  }, [])
 
   // Función robusta para decodificar JWT sin romper con caracteres especiales base64url
   const parseJwt = (token) => {

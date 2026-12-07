@@ -1239,8 +1239,28 @@ export default function Estadisticas() {
                 </div>
               </div>
 
-              {/* Firmas de conformidad (clicable cuando faltan firmas en resueltos) */}
-              {(() => {
+              {/* 4ta tarjeta KPI: en Semafóricos muestra Cumplimiento de tiempo (no usan firma); en el resto muestra Firmas de conformidad */}
+              {moduloFiltro === 'semaforo' ? (
+                <div style={CARD}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                      Cumplimiento de tiempo
+                    </span>
+                    <FileCheck2 size={16} color={COLORS.verdeOscuro} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                      {kpis.cumplimientoSla}%
+                    </span>
+                    <span style={{ fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      ({kpis.slaDentro} de {kpis.slaDentro + kpis.slaFuera} en ≤ {etiquetaSlaLarga})
+                    </span>
+                  </div>
+                  <div style={{ width: '100%', height: '6px', backgroundColor: '#E5E7EB', borderRadius: '999px', overflow: 'hidden', marginTop: '0.5rem' }}>
+                    <div style={{ width: `${kpis.cumplimientoSla}%`, height: '100%', backgroundColor: COLORS.verde }} />
+                  </div>
+                </div>
+              ) : (() => {
                 const sinFirmaCount = Math.max(0, (totales.resueltos || 0) - (kpis.resueltosConFirma || 0))
                 return (
                   <div
@@ -2075,7 +2095,7 @@ export default function Estadisticas() {
                       Técnico: {tecnicoFiltro} ×
                     </button>
                   )}
-                  {((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
+                  {moduloFiltro !== 'semaforo' && ((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
                     <button
                       type="button"
                       onClick={() => setSoloSinFirma(prev => !prev)}

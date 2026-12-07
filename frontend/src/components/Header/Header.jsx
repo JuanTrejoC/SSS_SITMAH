@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import NotificationCenter from './NotificationCenter';
 import BuscadorGlobalModal from './BuscadorGlobalModal';
 import ThemeToggle from '../ThemeToggle';
+import { leerTemaCacheado, guardarTemaGlobalAdmin } from '../../utils/temaGlobal';
 import logoNuevo from '../../assets/logoSSS.png';
 import './Header.css';
 
@@ -277,19 +278,14 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
                       <button
                         type="button"
                         className="profile-menu-btn"
-                        onClick={() => {
-                          const actual = localStorage.getItem('sitrach_grayscale') === 'true' || localStorage.getItem('sitmah_grayscale') === 'true'
-                          const nuevo = !actual
-                          if (nuevo) document.documentElement.classList.add('grayscale-theme')
-                          else document.documentElement.classList.remove('grayscale-theme')
-                          localStorage.setItem('sitrach_grayscale', String(nuevo))
-                          localStorage.setItem('sitmah_grayscale', String(nuevo))
-                          window.dispatchEvent(new Event('sitrach_theme_change'))
+                        onClick={async () => {
+                          const nuevo = !leerTemaCacheado()
+                          await guardarTemaGlobalAdmin(nuevo, user.token)
                         }}
                         style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.55rem 1rem', cursor: 'pointer', border: 'none', background: 'transparent' }}
                       >
                         <FaAdjust size={13} style={{ color: '#BC955B' }} />
-                        <span>Alternar Escala de Grises</span>
+                        <span>Alternar Escala de Grises (Global)</span>
                       </button>
                     </>
                   )}

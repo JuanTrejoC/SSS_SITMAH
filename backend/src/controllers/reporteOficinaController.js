@@ -220,16 +220,14 @@ async function cambiarEstado(req, res) {
     ? (Array.isArray(req.files) ? req.files : Object.values(req.files).flat())
     : (req.file ? [req.file] : []);
 
-  // Para pasar a En Proceso (atendido pendiente de firma) o Resuelto, verificar que exista al menos una evidencia fotográfica
-  if (estado === 'resuelto' || estado === 'en_proceso') {
-    const tieneEvidenciaPrevia = actual.evidencias && actual.evidencias.length > 0;
+  // Permitir guardar en 'en_proceso' sin evidencia fotográfica; exigir fotografía de solución obligatoria al cerrar como 'resuelto'
+  if (estado === 'resuelto') {
+    const tieneEvidenciaSolucionPrevia = (actual.evidencias || []).some(e => e.tipo === 'solucion');
     const tieneNuevaEvidencia = files.length > 0;
-    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
+    if (!tieneEvidenciaSolucionPrevia && !tieneNuevaEvidencia) {
       return fail(
         res,
-        estado === 'en_proceso'
-          ? 'Para guardar como En Proceso (pendiente de firma) debes adjuntar al menos una evidencia fotográfica de la atención.'
-          : 'Para cerrar el reporte es obligatorio adjuntar al menos una evidencia fotográfica',
+        'Para cerrar el reporte como Resuelto es obligatorio adjuntar al menos una fotografía de evidencia de la solución.',
         400
       );
     }

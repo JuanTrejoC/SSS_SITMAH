@@ -863,7 +863,6 @@ export default function DashboardSemaforos() {
                 <option value="Pendiente">Pendientes</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Resuelto">Resueltos</option>
-                <option value="Sin Firma">Resueltos sin firma</option>
               </select>
             </div>
           </div>
@@ -1015,8 +1014,8 @@ export default function DashboardSemaforos() {
                                   position: 'top-end',
                                   icon: 'info',
                                   title: nuevoEstado === 'en_proceso'
-                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
-                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                    ? 'Registra el avance de la atención en el detalle del reporte'
+                                    : 'Captura la evidencia fotográfica y diagnóstico para cerrar como Resuelto',
                                   showConfirmButton: false,
                                   timer: 3500
                                 });
@@ -1037,35 +1036,9 @@ export default function DashboardSemaforos() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso (Falta firma)</option>
+                            <option value="en_proceso">En Proceso</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
-                          {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
-                            <div style={{ marginTop: '0.25rem' }}>
-                              <button
-                                type="button"
-                                onClick={() => abrirDetalle(r)}
-                                title="Clic para abrir el detalle y agregar la firma de conformidad"
-                                style={{
-                                  fontSize: '0.7rem',
-                                  color: '#B45309',
-                                  backgroundColor: '#FEF3C7',
-                                  border: '1px solid #FDE68A',
-                                  borderRadius: '6px',
-                                  padding: '0.12rem 0.45rem',
-                                  fontWeight: '700',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                Sin firma · Agregar
-                              </button>
-                            </div>
-                          )}
-                          {r.modificado && (
-                            <div style={{ fontSize: '0.7rem', color: '#B45309', fontWeight: '700', marginTop: '0.2rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                              <FaEdit /> Modificado
-                            </div>
-                          )}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', alignItems: 'center' }}>
@@ -1141,11 +1114,6 @@ export default function DashboardSemaforos() {
                 <div><strong>Fecha y Hora del Siniestro:</strong> {verDetalle.horaDano ? new Date(verDetalle.horaDano).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</div>
                 <div>
                   <strong>Estado:</strong> {obtenerNombreEstado(verDetalle.estado)}
-                  {verDetalle.modificado && (
-                    <span style={{ marginLeft: '0.35rem', backgroundColor: '#FEF3C7', color: '#92400E', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700', border: '1px solid #FCD34D', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                      <FaEdit /> Modificado (1/1)
-                    </span>
-                  )}
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}><strong>Fecha Registro:</strong> {new Date(verDetalle.createdAt).toLocaleString('es-MX')}</div>
 

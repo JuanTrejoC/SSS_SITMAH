@@ -9,6 +9,7 @@ import VisorFotoModal from './VisorFotoModal'
 export default function AtencionReporte({ reporte, tipo, user: propUser, onActualizado, apiBaseUrl }) {
   const { user: contextUser } = useAuth() || {}
   const currentUser = propUser || contextUser
+  const esSemaforo = tipo === 'semaforo'
 
   const canvasRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -372,25 +373,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     }
   }
 
-  // Guardar atención como En Proceso cuando solo falta la firma de conformidad
+  // Guardar atención como En Proceso (no exige fotografía; la foto es obligatoria al cerrar como Resuelto)
   const guardarEnProcesoSinFirma = async (omitirConfirmacion = false) => {
-    const tieneEvidenciaPrevia = reporte.evidencias && reporte.evidencias.length > 0
-    const tieneNuevaEvidencia = datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0
-
-    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
-      Swal.fire({
-        title: 'Evidencia Fotográfica Requerida',
-        text: 'Para guardar como En Proceso (pendiente de firma) adjunta al menos una fotografía de la atención realizada.',
-        icon: 'warning',
-        confirmButtonColor: '#BC955B'
-      })
-      return
-    }
-
     if (!datosCierre.tecnicoAtendio.trim()) {
       Swal.fire({
         title: 'Campo obligatorio',
-        text: 'Por favor indique quién atendió el reporte.',
+        text: 'Por favor indique quién atiende el reporte.',
         icon: 'warning',
         confirmButtonColor: '#BC955B'
       })
@@ -399,8 +387,10 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
     if (!omitirConfirmacion) {
       const confirm = await Swal.fire({
-        title: '¿Guardar en Proceso (Falta firma)?',
-        text: 'Se registrará el técnico, diagnóstico y evidencia. El reporte quedará en "En Proceso" hasta que el solicitante pueda firmar para cerrarlo como Resuelto.',
+        title: '¿Guardar reporte en Proceso?',
+        text: esSemaforo
+          ? 'Se guardará el avance sin exigir fotografía todavía. Al cerrar el reporte como Resuelto sí será obligatoria la foto de evidencia.'
+          : 'Se guardará el avance sin exigir fotografía ni firma todavía. Al cerrar el reporte como Resuelto serán obligatorias la fotografía de solución y la firma.',
         icon: 'question',
         showCancelButton: true,
         confirmButtonColor: '#1E40AF',
@@ -418,8 +408,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       formData.append('estado', 'en_proceso')
       formData.append('tecnico_atendio', datosCierre.tecnicoAtendio.trim())
       formData.append('fecha_resolucion', construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion))
-      formData.append('diagnostico_solucion', datosCierre.diagnostico.trim() || 'Reporte atendido — pendiente firma de conformidad.')
-      formData.append('comentario', 'Atendido — pendiente firma de conformidad del solicitante')
+      formData.append('diagnostico_solucion', datosCierre.diagnostico.trim() || 'Reporte en atención técnica.')
+      formData.append('comentario', 'Atención en proceso')
 
       if (datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0) {
         datosCierre.evidenciasSolucion.forEach((arch) => {
@@ -441,7 +431,9 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         eliminarTodasFotosSolucion()
         Swal.fire(
           '¡Guardado en Proceso!',
-          'La atención y evidencia fueron guardadas. Cuando el solicitante esté disponible, abre este reporte para recabar su firma y cerrarlo como Resuelto.',
+          esSemaforo
+            ? 'El reporte quedó en Proceso. Cuando concluya la atención, adjunta la fotografía de evidencia para cerrarlo como Resuelto.'
+            : 'El reporte quedó en Proceso. Cuando concluya la atención, adjunta la fotografía de solución y recaba la firma para cerrarlo como Resuelto.',
           'success'
         )
         notificarCambioReporte()
@@ -461,14 +453,14 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
   // Guardar y resolver el reporte por primera vez
   const resolverReporte = async () => {
-    // 1. Validar que exista al menos una evidencia
-    const tieneEvidenciaPrevia = reporte.evidencias && reporte.evidencias.length > 0
+    // 1. Validar que exista al menos una fotografía de evidencia de solución (las fotos iniciales del reporte no sustituyen la evidencia técnica)
+    const tieneEvidenciaSolucionPrevia = (reporte.evidencias || []).some(e => e.tipo === 'solucion')
     const tieneNuevaEvidencia = datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0
 
-    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
+    if (!tieneEvidenciaSolucionPrevia && !tieneNuevaEvidencia) {
       Swal.fire({
-        title: 'Evidencia Fotográfica Requerida',
-        text: 'Para cerrar y resolver el reporte es obligatorio adjuntar al menos una fotografía de la atención/solución.',
+        title: 'Evidencia Fotográfica Obligatoria',
+        text: 'Para cerrar el reporte como Resuelto es obligatorio adjuntar al menos una fotografía de la atención/solución.',
         icon: 'warning',
         confirmButtonColor: '#BC955B'
       })
@@ -486,8 +478,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       return
     }
 
-    // 3. Validar firma de satisfacción — ofrecer guardar en Proceso si el solicitante no pudo firmar aún
-    if (!hayFirma && !reporte.firmaSatisfaccion) {
+    // 3. Validar firma de satisfacción — no aplica en reportes semafóricos (atención técnica en vía pública)
+    if (!esSemaforo && !hayFirma && !reporte.firmaSatisfaccion) {
       const opcion = await Swal.fire({
         title: 'Falta la firma de conformidad',
         text: 'Si ya atendiste el reporte pero el solicitante no se encuentra para firmar, puedes guardarlo en "En Proceso (Falta firma)" y recabar la firma después.',
@@ -507,7 +499,9 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     // Confirmación con SweetAlert
     const confirm = await Swal.fire({
       title: '¿Finalizar y cerrar reporte?',
-      text: 'El reporte pasará a estado Resuelto con la evidencia y firma registradas.',
+      text: esSemaforo
+        ? 'El reporte pasará a estado Resuelto con la evidencia y diagnóstico registrados.'
+        : 'El reporte pasará a estado Resuelto con la evidencia y firma registradas.',
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#10B981',
@@ -917,7 +911,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
               )}
             </div>
 
-            {/* FIRMA DE SATISFACCIÓN */}
+            {/* FIRMA DE SATISFACCIÓN (no aplica en semáforos) */}
+            {!esSemaforo && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                 <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#374151', margin: 0 }}>
@@ -982,6 +977,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
                 </div>
               )}
             </div>
+            )}
 
             {/* BOTONES DE ACCIÓN EN MODO EDICIÓN */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', paddingTop: '0.85rem', borderTop: '1px solid #E5E7EB' }}>
@@ -1056,7 +1052,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             <span style={{ fontSize: '0.75rem', backgroundColor: '#D1FAE5', color: '#065F46', padding: '0.25rem 0.65rem', borderRadius: '6px', fontWeight: '700', border: '1px solid #A7F3D0', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
               <FaCheckCircle size={11} /> Resuelto
             </span>
-            {yaFueModificado && (
+            {yaFueModificado && !esSemaforo && (
               <span style={{ fontSize: '0.75rem', backgroundColor: '#FEF3C7', color: '#92400E', padding: '0.25rem 0.65rem', borderRadius: '6px', fontWeight: '700', border: '1px solid #FCD34D', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 <FaLock size={10} /> Modificado (1/1)
               </span>
@@ -1147,8 +1143,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             </div>
           )}
 
-          {/* FIRMA DE SATISFACCIÓN (DEBAJO DE LA FOTO) O CAPTURA DE FIRMA FALTANTE */}
-          {reporte.firmaSatisfaccion ? (
+          {/* FIRMA DE SATISFACCIÓN (no aplica en semáforos) */}
+          {!esSemaforo && (reporte.firmaSatisfaccion ? (
             <div style={{ gridColumn: '1 / -1', marginTop: '0.65rem' }}>
               <strong style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem', color: '#111827' }}>
                 Firma de Conformidad / Satisfacción:
@@ -1288,7 +1284,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
                 )}
               </div>
             </div>
-          )}
+          ))}
         </div>
         <VisorFotoModal
           src={fotoAmpliada?.src}
@@ -1320,11 +1316,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
           fontWeight: '700',
           border: `1px solid ${esPendienteFirma ? '#BFDBFE' : '#FDE68A'}`
         }}>
-          {esPendienteFirma ? 'En Proceso · Falta firma' : 'Estado: Pendiente'}
+          {esPendienteFirma ? (esSemaforo ? 'Estado: En Proceso' : (fotosSolucionGuardadas.length > 0 ? 'En Proceso · Falta firma' : 'Estado: En Proceso')) : 'Estado: Pendiente'}
         </span>
       </div>
 
-      {esPendienteFirma && (
+      {esPendienteFirma && !esSemaforo && (
         <div style={{
           backgroundColor: '#EFF6FF',
           border: '1px solid #BFDBFE',
@@ -1340,8 +1336,17 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         }}>
           <FaSignature size={18} style={{ flexShrink: 0, color: '#1D4ED8' }} />
           <div>
-            <strong>Reporte atendido — pendiente de firma de conformidad.</strong>{' '}
-            Los datos y evidencia ya fueron registrados. Recaba la firma del solicitante abajo y haz clic en <strong>Cerrar Reporte como Resuelto</strong>.
+            {fotosSolucionGuardadas.length > 0 ? (
+              <>
+                <strong>Reporte atendido — pendiente de firma de conformidad.</strong>{' '}
+                Los datos y evidencia ya fueron registrados. Recaba la firma del solicitante abajo y haz clic en <strong>Cerrar Reporte como Resuelto</strong>.
+              </>
+            ) : (
+              <>
+                <strong>Reporte en Proceso.</strong>{' '}
+                Cuando concluya la atención, adjunta la <strong>fotografía de evidencia</strong> y la <strong>firma de conformidad</strong> para cerrarlo como <strong>Resuelto</strong>.
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1702,7 +1707,8 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
           )}
         </div>
 
-        {/* FIRMA DIGITAL DE SATISFACCIÓN */}
+        {/* FIRMA DIGITAL DE SATISFACCIÓN (no aplica en semáforos) */}
+        {!esSemaforo && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.4rem' }}>
             <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#374151', margin: 0 }}>
@@ -1757,8 +1763,9 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
             )}
           </div>
         </div>
+        )}
 
-        {/* BOTONES DE GUARDADO EN PROCESO (FALTA FIRMA) Y CIERRE DEFINITIVO */}
+        {/* BOTONES DE GUARDADO EN PROCESO Y CIERRE DEFINITIVO */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -1784,7 +1791,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
               </>
             ) : (
               <>
-                <FaSave /> {esPendienteFirma ? 'Actualizar En Proceso (Falta firma)' : 'Guardar en Proceso (Falta firma)'}
+                <FaSave /> {esPendienteFirma ? 'Actualizar En Proceso' : 'Guardar en Proceso'}
               </>
             )}
           </button>

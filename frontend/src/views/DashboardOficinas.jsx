@@ -1095,8 +1095,8 @@ export default function DashboardOficinas() {
                                   position: 'top-end',
                                   icon: 'info',
                                   title: nuevoEstado === 'en_proceso'
-                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
-                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                    ? 'Registra quién atiende y guarda en Proceso en el detalle (sin foto obligatoria)'
+                                    : 'Captura la fotografía de evidencia y firma de conformidad para cerrar como Resuelto',
                                   showConfirmButton: false,
                                   timer: 3500
                                 });
@@ -1117,7 +1117,7 @@ export default function DashboardOficinas() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso (Falta firma)</option>
+                            <option value="en_proceso">En Proceso</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
                           {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
