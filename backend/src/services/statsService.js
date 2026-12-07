@@ -444,6 +444,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   });
 
   const duracionesPrimeraRespMs = [];
+  const MINUTO_MS = 60000;
 
   reportesActivos.forEach(r => {
     if (r.estado === 'abierto') return;
@@ -451,22 +452,28 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     const tipoKey = r.tipo === 'Semáforo' ? 'semaforo' : 'oficina';
     const key = `${tipoKey}-${r.id}`;
     const primeraFecha = primerEventoMap.get(key);
+    const resDiff = r.fechaResolucion ? calcularDuracionMs(r.fecha, r.fechaResolucion, esTec) : 0;
 
     if (primeraFecha) {
       let diff = calcularDuracionMs(r.fecha, primeraFecha, esTec);
-      if (r.fechaResolucion) {
-        const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
+      // Si el primer cambio de estado fue instantáneo (< 1 min al capturar) pero el reporte tiene resolución real >= 1 min,
+      // usar el tiempo real para no distorsionar la métrica a 0 min.
+      if (diff < MINUTO_MS && resDiff >= MINUTO_MS) {
+        diff = resDiff;
+      } else if (resDiff > 0) {
         diff = Math.min(diff, resDiff);
       }
       duracionesPrimeraRespMs.push(diff);
     } else if (r.estado === 'resuelto' && r.fechaResolucion) {
-      const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
       duracionesPrimeraRespMs.push(resDiff);
     }
   });
 
-  let primeraRespuestaMin = duracionesPrimeraRespMs.length > 0
-    ? Math.round(calcularMediana(duracionesPrimeraRespMs) / 60000)
+  const medianaPrimeraRespMs = duracionesPrimeraRespMs.length > 0
+    ? calcularMediana(duracionesPrimeraRespMs)
+    : 0;
+  let primeraRespuestaMin = medianaPrimeraRespMs > 0
+    ? Math.max(1, Math.round(medianaPrimeraRespMs / MINUTO_MS))
     : 0;
 
   // Garantizar coherencia visual/matemática cuando ambos existen
