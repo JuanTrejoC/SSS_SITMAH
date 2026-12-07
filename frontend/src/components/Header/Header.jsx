@@ -244,60 +244,60 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
               {(user.rol === 'administrador' || user.rol === 'admin' || user.rol === 'infraestructura') && <NotificationCenter />}
               <ThemeToggle />
               <div className="app-header__profile" ref={profileRef}>
-                <button
-                  className="app-header__profile-btn"
-                  onClick={() => setShowProfileMenu(!showProfileMenu)}
-                  title={estaEnLinea ? `${user.nombre} • Activo en línea` : `${user.nombre} • Desconectado`}
-                  aria-label={`Perfil de ${user.nombre} (${estaEnLinea ? 'En línea' : 'Desconectado'})`}
-                >
-                  <div className="profile-icon-wrapper">
-                    <div className="profile-icon">
-                      {user.nombre.charAt(0).toUpperCase()}
-                    </div>
-                    <span
-                      className={`profile-status-badge ${estaEnLinea ? 'online' : 'offline'}`}
-                      title={estaEnLinea ? "Activo en línea" : "Desconectado"}
-                    />
+              <button
+                className="app-header__profile-btn"
+                onClick={() => setShowProfileMenu(!showProfileMenu)}
+                title={estaEnLinea ? `${user.nombre} • Activo en línea` : `${user.nombre} • Desconectado`}
+                aria-label={`Perfil de ${user.nombre} (${estaEnLinea ? 'En línea' : 'Desconectado'})`}
+              >
+                <div className="profile-icon-wrapper">
+                  <div className="profile-icon">
+                    {user.nombre.charAt(0).toUpperCase()}
                   </div>
-                </button>
+                  <span
+                    className={`profile-status-badge ${estaEnLinea ? 'online' : 'offline'}`}
+                    title={estaEnLinea ? "Activo en línea" : "Desconectado"}
+                  />
+                </div>
+              </button>
 
-                {showProfileMenu && (
-                  <div className="app-header__profile-menu">
-                    <div className="profile-info">
-                      <span className="profile-name">{user.nombre}</span>
-                      {user.username && <span className="profile-username">@{user.username}</span>}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.45rem' }}>
-                        <span className="profile-role" style={{ textTransform: 'capitalize', margin: 0 }}>{user.rol}</span>
-                        <div className={`profile-status-pill ${estaEnLinea ? 'online' : 'offline'}`}>
-                          <span className={`profile-status-dot ${estaEnLinea ? 'online' : 'offline'}`} />
-                          <span>{estaEnLinea ? 'En línea' : 'Desconectado'}</span>
-                        </div>
+              {showProfileMenu && (
+                <div className="app-header__profile-menu">
+                  <div className="profile-info">
+                    <span className="profile-name">{user.nombre}</span>
+                    {user.username && <span className="profile-username">@{user.username}</span>}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.45rem' }}>
+                      <span className="profile-role" style={{ textTransform: 'capitalize', margin: 0 }}>{user.rol}</span>
+                      <div className={`profile-status-pill ${estaEnLinea ? 'online' : 'offline'}`}>
+                        <span className={`profile-status-dot ${estaEnLinea ? 'online' : 'offline'}`} />
+                        <span>{estaEnLinea ? 'En línea' : 'Desconectado'}</span>
                       </div>
                     </div>
-                    {(user.rol === 'administrador' || user.rol === 'admin') && (
-                      <>
-                        <hr />
-                        <button
-                          type="button"
-                          className="profile-menu-btn"
-                          onClick={async () => {
-                            const nuevo = !leerTemaCacheado()
-                            await guardarTemaGlobalAdmin(nuevo, user.token)
-                          }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.55rem 1rem', cursor: 'pointer', border: 'none', background: 'transparent' }}
-                        >
-                          <FaAdjust size={13} style={{ color: '#BC955B' }} />
-                          <span>Alternar Escala de Grises (Global)</span>
-                        </button>
-                      </>
-                    )}
-                    <hr />
-                    <button className="profile-menu-btn logout-btn" onClick={handleLogout}>
-                      Cerrar Sesión
-                    </button>
                   </div>
-                )}
-              </div>
+                  {(user.rol === 'administrador' || user.rol === 'admin') && (
+                    <>
+                      <hr />
+                      <button
+                        type="button"
+                        className="profile-menu-btn"
+                        onClick={async () => {
+                          const nuevo = !leerTemaCacheado()
+                          await guardarTemaGlobalAdmin(nuevo, user.token)
+                        }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.55rem 1rem', cursor: 'pointer', border: 'none', background: 'transparent' }}
+                      >
+                        <FaAdjust size={13} style={{ color: '#BC955B' }} />
+                        <span>Alternar Escala de Grises (Global)</span>
+                      </button>
+                    </>
+                  )}
+                  <hr />
+                  <button className="profile-menu-btn logout-btn" onClick={handleLogout}>
+                    Cerrar Sesión
+                  </button>
+                </div>
+              )}
+            </div>
             </>
           )}
         </div>
