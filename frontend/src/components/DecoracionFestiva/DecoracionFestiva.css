@@ -1,0 +1,1132 @@
+/* ═══════════════════════════════════════════════════════════════════
+   DECORACIÓN FESTIVA FLOTANTE — ACOTMA (Modular y reutilizable por tema)
+   0 px en el flujo: no altera tamaños ni estilos de Header ni Menú.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.deco-festiva {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 195px;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  z-index: auto;
+  background: transparent;
+}
+
+/* ── Esquinas exteriores del banner (antes del menú izquierdo y después del botón derecho) ── */
+.deco-festiva__esquina {
+  position: absolute;
+  top: 0;
+  width: clamp(0px, calc(2.5% + 16px), 62px);
+  height: 95px;
+  overflow: visible;
+  z-index: 1;
+  filter: drop-shadow(0 3px 6px rgba(10, 26, 15, 0.25));
+}
+
+.deco-festiva__esquina--izq {
+  left: 0;
+}
+
+.deco-festiva__esquina--der {
+  right: 0;
+}
+
+.deco-festiva__esquina-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 95px;
+  display: block;
+}
+
+.deco-festiva__esquina--der .deco-festiva__esquina-svg {
+  left: auto;
+  right: 0;
+}
+
+/* ── Guirnaldas en los dos espacios vacíos del banner (entre SITRAC-H, logo central y botones) ── */
+.deco-festiva__ala {
+  position: absolute;
+  top: 0;
+  height: 185px;
+  overflow: visible;
+  z-index: 1;
+  filter: drop-shadow(0 4px 8px rgba(10, 26, 15, 0.24));
+}
+
+.deco-festiva__ala--izq {
+  left: calc(2.5% + 295px);
+  right: calc(50% + 56px);
+}
+
+.deco-festiva__ala--der {
+  left: calc(50% + 56px);
+  right: calc(2.5% + 210px);
+}
+
+/* Con sesión iniciada, deja espacio libre para botón regresar, buscador, notificaciones y perfil */
+.deco-festiva--auth .deco-festiva__ala--izq {
+  left: calc(2.5% + 350px);
+}
+
+.deco-festiva--auth .deco-festiva__ala--der {
+  right: calc(2.5% + 370px);
+}
+
+.deco-festiva__ala-svg {
+  width: 100%;
+  height: 175px;
+  display: block;
+  overflow: visible;
+}
+
+.deco-festiva__ala-svg--flip {
+  transform: scaleX(-1);
+}
+
+/* ── Colgantes centrales opcionales para otros temas ── */
+.deco-festiva__centro {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 1200px;
+  width: 100%;
+  height: 145px;
+  margin: 0;
+  z-index: 4;
+}
+
+.deco-festiva__centro-svg {
+  width: 100%;
+  height: 145px;
+  display: block;
+  overflow: visible;
+}
+
+/* Balanceo sutil para colgantes */
+.deco-festiva__colgante {
+  transform-origin: top center;
+  transform-box: fill-box;
+  animation: deco-festiva-swing 4.6s ease-in-out infinite;
+}
+
+.deco-festiva__colgante--1 { animation-duration: 5.1s; animation-delay: -0.4s; }
+.deco-festiva__colgante--2 { animation-duration: 4.5s; animation-delay: -1.3s; }
+.deco-festiva__colgante--3 { animation-duration: 4.8s; animation-delay: -2.1s; }
+.deco-festiva__colgante--4 { animation-duration: 3.9s; animation-delay: -0.9s; }
+.deco-festiva__colgante--5 { animation-duration: 4.3s; animation-delay: -1.7s; }
+.deco-festiva__colgante--esfera { animation-duration: 4.2s; animation-delay: -0.6s; }
+
+/* Destello cálido de luces */
+.deco-festiva__destello {
+  animation: deco-festiva-twinkle 2.4s ease-in-out infinite;
+}
+
+/* ── Carril del vehículo circulando detrás de los logos sobre la línea dorada del banner ── */
+.deco-festiva__carril {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  right: 0;
+  height: 60px;
+  z-index: 6;
+}
+
+.deco-festiva__unidad {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  display: inline-flex;
+  align-items: flex-end;
+  will-change: transform;
+  animation:
+    deco-festiva-recorrido var(--deco-bus-duracion, 15s) linear infinite,
+    deco-festiva-suspension 0.85s ease-in-out infinite;
+}
+
+.deco-festiva__bus {
+  width: 132px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+
+.deco-festiva__accesorio {
+  position: absolute;
+  top: -17px;
+  right: 5px;
+  width: 41px;
+  height: 25px;
+  z-index: 7;
+  transform: rotate(7deg);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.deco-festiva__accesorio-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.deco-festiva__pompon {
+  transform-origin: 18px 20px;
+  animation: deco-festiva-pompon 0.85s ease-in-out infinite;
+}
+
+.deco-festiva__faro {
+  position: absolute;
+  right: -30px;
+  bottom: 7px;
+  width: 34px;
+  height: 12px;
+  background: linear-gradient(90deg, var(--deco-faro-color, rgba(254, 240, 138, 0.88)) 0%, transparent 100%);
+  clip-path: polygon(0 35%, 100% 0, 100% 100%, 0 65%);
+  filter: blur(1px);
+  opacity: 0.92;
+}
+
+.deco-festiva__estela {
+  position: absolute;
+  left: -68px;
+  bottom: 2px;
+  width: 70px;
+  height: 36px;
+  overflow: visible;
+}
+
+.deco-festiva__particula {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 4px var(--estela-glow, rgba(254, 240, 138, 0.9)));
+  animation: deco-festiva-particula-estela ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ── Animaciones ── */
+@keyframes deco-festiva-swing {
+  0%, 100% {
+    transform: rotate(-1.8deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes deco-festiva-twinkle {
+  0%, 100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes deco-festiva-recorrido {
+  0% {
+    transform: translateX(-170px);
+  }
+  100% {
+    transform: translateX(calc(100vw + 60px));
+  }
+}
+
+@keyframes deco-festiva-suspension {
+  0%, 100% {
+    margin-bottom: 0px;
+  }
+  50% {
+    margin-bottom: 1.5px;
+  }
+}
+
+@keyframes deco-festiva-pompon {
+  0%, 100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes deco-festiva-particula-estela {
+  0% {
+    transform: translate(4px, 0) scale(0.45) rotate(0deg);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-8px, calc(var(--estela-dy, -10px) * 0.25)) scale(1.08) rotate(35deg);
+    opacity: 1;
+  }
+  65% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-54px, var(--estela-dy, -10px)) scale(0.2) rotate(135deg);
+    opacity: 0;
+  }
+}
+
+/* ── Escena animada: Santa cae en su trineo en el centro, hace un Pit Stop F1 y despega ── */
+.deco-trineo__escenario {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 92px;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.deco-trineo__escena {
+  position: relative;
+  width: 260px;
+  height: 112px;
+  overflow: visible;
+}
+
+.deco-trineo__movil {
+  position: absolute;
+  left: 44px;
+  bottom: -6px;
+  width: 172px;
+  height: 104px;
+  transform-origin: center 88px;
+  will-change: transform, opacity;
+  animation: deco-trineo-ciclo var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.48));
+}
+
+.deco-trineo__santa-abordo {
+  animation: deco-trineo-santa-abordo var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__faro-luz {
+  animation: deco-trineo-faro var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+/* Gato hidráulico rojo estilo Pit Stop */
+.deco-trineo__gato {
+  position: absolute;
+  left: 104px;
+  bottom: -1px;
+  width: 56px;
+  height: 30px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+  animation: deco-trineo-gato var(--trineo-duracion, 20s) ease-out 1 forwards;
+}
+
+.deco-trineo__gato-brazo {
+  transform-box: view-box;
+  transform-origin: 18px 24px;
+  animation: deco-trineo-gato-brazo var(--trineo-duracion, 20s) cubic-bezier(0.34, 1.4, 0.64, 1) 1 forwards;
+}
+
+/* Humo gris de avería */
+.deco-trineo__humo-grupo {
+  position: absolute;
+  left: 128px;
+  top: 32px;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+  animation: deco-trineo-humo-vis var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__humo {
+  position: absolute;
+  left: 8px;
+  top: 12px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(226, 232, 240, 0.88) 0%, rgba(148, 163, 184, 0.58) 55%, rgba(71, 85, 105, 0) 100%);
+  animation: deco-trineo-humo-sube 1.2s ease-out infinite;
+}
+
+.deco-trineo__humo--2 {
+  width: 19px;
+  height: 19px;
+  left: 2px;
+  animation-delay: -0.4s;
+}
+
+.deco-trineo__humo--3 {
+  width: 14px;
+  height: 14px;
+  left: 12px;
+  animation-delay: -0.8s;
+}
+
+/* Impulso turbo y estela mágica al despegar */
+.deco-trineo__estela-magica {
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  width: 58px;
+  height: 78px;
+  overflow: visible;
+  animation: deco-trineo-estela-vis var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__turbo {
+  position: absolute;
+  left: -18px;
+  top: 48px;
+  width: 36px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(270deg, rgba(255, 255, 255, 0.95) 0%, rgba(253, 224, 71, 0.85) 45%, rgba(249, 115, 22, 0) 100%);
+  filter: blur(1.5px);
+  transform-origin: right center;
+  animation: deco-trineo-turbo-pulso 0.18s ease-in-out infinite alternate;
+}
+
+.deco-trineo__estrella {
+  position: absolute;
+  display: inline-flex;
+  filter: drop-shadow(0 0 6px rgba(254, 240, 138, 0.95));
+  animation: deco-trineo-estrella-flujo linear infinite;
+}
+
+/* Polvo/nieve del impacto al caer */
+.deco-trineo__polvo {
+  position: absolute;
+  left: 36px;
+  bottom: 0;
+  width: 188px;
+  height: 44px;
+  transform-origin: center bottom;
+  animation: deco-trineo-polvo var(--trineo-duracion, 20s) ease-out 1 forwards;
+}
+
+/* Polvo rápido de los sprints estilo F1 */
+.deco-trineo__sprint-polvo {
+  position: absolute;
+  left: 98px;
+  bottom: 0;
+  width: 72px;
+  height: 28px;
+  animation: deco-trineo-sprint-polvo var(--trineo-duracion, 20s) ease-out 1 forwards;
+}
+
+/* Chispas Pit 1 (pistola de impacto al frente) */
+.deco-trineo__chispas-frente {
+  position: absolute;
+  left: 168px;
+  bottom: 20px;
+  width: 40px;
+  height: 40px;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px rgba(125, 211, 252, 0.95));
+  animation: deco-trineo-chispas-frente var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+/* Chispas Pit 2 (martillo en el propulsor trasero) */
+.deco-trineo__chispas-atras {
+  position: absolute;
+  left: 56px;
+  bottom: 24px;
+  width: 40px;
+  height: 40px;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px rgba(253, 224, 71, 0.95));
+  animation: deco-trineo-chispas-atras var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+/* Spray dorado de la aceitera mágica (Pit 3) */
+.deco-trineo__spray-magico {
+  position: absolute;
+  left: 162px;
+  bottom: 32px;
+  width: 44px;
+  height: 38px;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px rgba(254, 240, 138, 0.95));
+  animation: deco-trineo-spray var(--trineo-duracion, 20s) ease-out 1 forwards;
+}
+
+/* Destello dorado de "¡Listo!" al terminar el Pit Stop */
+.deco-trineo__listo {
+  position: absolute;
+  left: 112px;
+  bottom: 50px;
+  width: 48px;
+  height: 48px;
+  animation: deco-trineo-listo var(--trineo-duracion, 20s) cubic-bezier(0.34, 1.56, 0.64, 1) 1 forwards;
+}
+
+.deco-trineo__listo-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 0 8px rgba(254, 240, 138, 0.98));
+}
+
+/* Santa Claus mecánico articulado (posicionado con transform desde left:0) */
+.deco-trineo__santa-mecanico {
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 74px;
+  height: 86px;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+  animation: deco-trineo-santa-mecanico var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__santa-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+}
+
+.deco-trineo__torso {
+  transform-box: view-box;
+  transform-origin: 42px 62px;
+  animation: deco-trineo-torso var(--trineo-duracion, 20s) ease-in-out 1 forwards;
+}
+
+.deco-trineo__cabeza {
+  transform-box: view-box;
+  transform-origin: 41px 36px;
+  animation: deco-trineo-cabeza var(--trineo-duracion, 20s) ease-in-out 1 forwards;
+}
+
+.deco-trineo__gorro-cola {
+  transform-box: view-box;
+  transform-origin: 50px 15px;
+  animation: deco-festiva-pompon 0.65s ease-in-out infinite;
+}
+
+.deco-trineo__pierna-izq {
+  transform-box: view-box;
+  transform-origin: 37px 62px;
+  animation: deco-trineo-pierna-izq var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__pierna-der {
+  transform-box: view-box;
+  transform-origin: 47px 62px;
+  animation: deco-trineo-pierna-der var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__brazo {
+  transform-box: view-box;
+  transform-origin: 36px 45px;
+  animation: deco-trineo-brazo var(--trineo-duracion, 20s) ease-in-out 1 forwards;
+}
+
+.deco-trineo__herramienta--pistola {
+  animation: deco-trineo-tool-pistola var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__herramienta--martillo {
+  animation: deco-trineo-tool-martillo var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+.deco-trineo__herramienta--aceitera {
+  animation: deco-trineo-tool-aceitera var(--trineo-duracion, 20s) linear 1 forwards;
+}
+
+/* ── Keyframes sincronizados del Pit Stop de Santa (20s) ── */
+@keyframes deco-trineo-ciclo {
+  0% {
+    transform: translate(-155px, -135px) rotate(18deg) scale(1);
+    opacity: 0;
+    animation-timing-function: ease-in;
+  }
+  2% {
+    transform: translate(-130px, -110px) rotate(21deg) scale(1);
+    opacity: 1;
+    animation-timing-function: ease-in-out;
+  }
+  6.5% {
+    transform: translate(-72px, -60px) rotate(-9deg) scale(1);
+    animation-timing-function: ease-in-out;
+  }
+  10.5% {
+    transform: translate(-24px, -24px) rotate(14deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.05, 0.85, 0.3);
+  }
+  13% {
+    transform: translate(0px, 5px) rotate(4deg) scaleX(1.06) scaleY(0.93);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  15.5% {
+    transform: translate(3px, -11px) rotate(-7deg) scaleX(0.98) scaleY(1.03);
+    animation-timing-function: ease-in-out;
+  }
+  18% {
+    transform: translate(0px, 0px) rotate(-4.5deg) scale(1);
+  }
+  /* Sube en el gato hidráulico estilo F1 */
+  21% {
+    transform: translate(0px, 0px) rotate(-4.5deg) scale(1);
+    animation-timing-function: cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  23.5% {
+    transform: translate(0px, -10px) rotate(-1deg) scale(1);
+  }
+  /* Vibración Pit 1: pistola de impacto neumática en el frente */
+  26%   { transform: translate(-1.5px, -9px) rotate(-2deg); }
+  27.5% { transform: translate(1.5px, -11px) rotate(0deg); }
+  29%   { transform: translate(-1.5px, -9px) rotate(-1.5deg); }
+  30.5% { transform: translate(0px, -10px) rotate(-0.5deg); }
+  33%   { transform: translate(-1.5px, -9px) rotate(-2deg); }
+  34.5% { transform: translate(1.5px, -11px) rotate(0.5deg); }
+  36%   { transform: translate(-1px, -9.5px) rotate(-1deg); }
+  37.5% { transform: translate(0px, -10px) rotate(0deg); }
+  /* Golpes Pit 2: martillo en la parte trasera */
+  45%   { transform: translate(0px, -10px) rotate(0deg); }
+  46.5% { transform: translate(2.5px, -8.5px) rotate(2.5deg); }
+  48.5% { transform: translate(0px, -10px) rotate(0deg); }
+  50.5% { transform: translate(2.5px, -8.5px) rotate(2.2deg); }
+  52.5% { transform: translate(0px, -10px) rotate(0deg); }
+  54.5% { transform: translate(2px, -9px) rotate(1.5deg); }
+  56.5% { transform: translate(0px, -10px) rotate(0deg); }
+  /* Baja el gato hidráulico y cae con suspensión F1 */
+  66% {
+    transform: translate(0px, -10px) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45);
+  }
+  68.5% {
+    transform: translate(0px, 4px) rotate(0deg) scaleX(1.05) scaleY(0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  70.5% {
+    transform: translate(0px, -4px) rotate(0deg) scale(1);
+    animation-timing-function: ease-out;
+  }
+  72% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+  /* Santa cae de vuelta en la cabina */
+  76.5% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+  78% {
+    transform: translate(0px, 3.5px) rotate(-1.5deg) scaleX(1.03) scaleY(0.96);
+    animation-timing-function: ease-out;
+  }
+  80% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+    animation-timing-function: ease-in-out;
+  }
+  /* Impulso y despegue hacia el cielo */
+  82% {
+    transform: translate(-8px, 2px) rotate(-5deg) scaleX(1.04) scaleY(0.96);
+    animation-timing-function: cubic-bezier(0.35, 0, 0.85, 0.35);
+  }
+  86% {
+    transform: translate(34px, -20px) rotate(-19deg) scale(1);
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  91% {
+    transform: translate(165px, -92px) rotate(-25deg) scale(1);
+    opacity: 1;
+  }
+  95.5% {
+    transform: translate(310px, -172px) rotate(-29deg) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(310px, -172px) rotate(-29deg) scale(0.96);
+    opacity: 0;
+  }
+}
+
+@keyframes deco-trineo-santa-abordo {
+  0%, 17.5%   { opacity: 1; }
+  19%         { opacity: 0; }
+  75.5%       { opacity: 0; }
+  77%, 100%   { opacity: 1; }
+}
+
+/* Movimiento de Santa: salta al frente -> Pit 1 -> sprint atrás -> Pit 2 -> sprint frente -> Pit 3 -> salta a cabina */
+@keyframes deco-trineo-santa-mecanico {
+  0%, 17.5% {
+    opacity: 0;
+    transform: translate(110px, -24px) scale(0.84);
+  }
+  19% {
+    opacity: 1;
+    transform: translate(148px, -30px) scale(1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(186px, 0px) scaleX(1) scaleY(1);
+  }
+  /* Pit 1: agachado al frente usando la pistola de impacto */
+  24% {
+    transform: translate(184px, 5px) scaleX(1) scaleY(0.96);
+  }
+  37.5% {
+    transform: translate(184px, 5px) scaleX(1) scaleY(0.96);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* Sprint F1 hacia la parte trasera */
+  39% {
+    transform: translate(152px, -5px) scaleX(1) scaleY(1);
+    animation-timing-function: linear;
+  }
+  42.5% {
+    transform: translate(30px, -5px) scaleX(1) scaleY(1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Se da la vuelta (scaleX(-1)) mirando al propulsor trasero */
+  44% {
+    transform: translate(6px, 0px) scaleX(-1) scaleY(1);
+  }
+  57% {
+    transform: translate(6px, 0px) scaleX(-1) scaleY(1);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* Sprint F1 de vuelta al frente */
+  58.5% {
+    transform: translate(34px, -5px) scaleX(-1) scaleY(1);
+    animation-timing-function: linear;
+  }
+  62% {
+    transform: translate(156px, -5px) scaleX(-1) scaleY(1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Se voltea hacia el frente del trineo (Pit 3: aceitera mágica) */
+  63.5% {
+    transform: translate(186px, 0px) scaleX(1) scaleY(1);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(186px, 0px) scaleX(1) scaleY(1);
+    animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
+  }
+  /* Salto ágil de regreso a la cabina */
+  74.5% {
+    opacity: 1;
+    transform: translate(148px, -32px) scaleX(1) scaleY(1);
+    animation-timing-function: ease-in;
+  }
+  77% {
+    opacity: 0;
+    transform: translate(112px, -22px) scaleX(0.86) scaleY(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(112px, -22px) scaleX(0.86) scaleY(0.86);
+  }
+}
+
+/* Movimiento fluido del torso (se agacha, vibra con pistola, se inclina al correr y al martillar) */
+@keyframes deco-trineo-torso {
+  0%, 22%   { transform: rotate(0deg) translateY(0); }
+  24%       { transform: rotate(-10deg) translateY(3px); }
+  26%       { transform: rotate(-13deg) translateY(4px); }
+  27.5%     { transform: rotate(-8deg) translateY(2px); }
+  29%       { transform: rotate(-13deg) translateY(4px); }
+  30.5%     { transform: rotate(-9deg) translateY(3px); }
+  33%       { transform: rotate(-13deg) translateY(4px); }
+  34.5%     { transform: rotate(-8deg) translateY(2px); }
+  36%       { transform: rotate(-13deg) translateY(4px); }
+  38%       { transform: rotate(-16deg) translateY(1px); }
+  42.5%     { transform: rotate(-16deg) translateY(1px); }
+  44.5%     { transform: rotate(8deg) translateY(0); }
+  46.5%     { transform: rotate(-14deg) translateY(2px); }
+  48.5%     { transform: rotate(9deg) translateY(0); }
+  50.5%     { transform: rotate(-14deg) translateY(2px); }
+  52.5%     { transform: rotate(9deg) translateY(0); }
+  54.5%     { transform: rotate(-13deg) translateY(2px); }
+  57%       { transform: rotate(0deg) translateY(0); }
+  58.5%     { transform: rotate(-16deg) translateY(1px); }
+  62%       { transform: rotate(-16deg) translateY(1px); }
+  64%       { transform: rotate(-8deg) translateY(2px); }
+  68%       { transform: rotate(-10deg) translateY(3px); }
+  71%       { transform: rotate(6deg) translateY(-1px); }
+  74%, 100% { transform: rotate(0deg) translateY(0); }
+}
+
+/* Movimiento de cabeza mirando el trineo */
+@keyframes deco-trineo-cabeza {
+  0%, 23%   { transform: rotate(0deg); }
+  25%, 37%  { transform: rotate(-10deg); }
+  40%, 43%  { transform: rotate(-6deg); }
+  45%       { transform: rotate(6deg); }
+  46.5%     { transform: rotate(-12deg); }
+  48.5%     { transform: rotate(6deg); }
+  50.5%     { transform: rotate(-12deg); }
+  52.5%     { transform: rotate(6deg); }
+  54.5%     { transform: rotate(-10deg); }
+  64%, 69%  { transform: rotate(-8deg); }
+  71%       { transform: rotate(8deg); }
+  74%, 100% { transform: rotate(0deg); }
+}
+
+/* Piernas corriendo rápido durante los sprints (38%–43% y 58%–63%) */
+@keyframes deco-trineo-pierna-izq {
+  0%, 37.5%  { transform: rotate(0deg); }
+  38.5%      { transform: rotate(28deg); }
+  39.5%      { transform: rotate(-28deg); }
+  40.5%      { transform: rotate(28deg); }
+  41.5%      { transform: rotate(-28deg); }
+  42.5%      { transform: rotate(22deg); }
+  43.5%, 57.5% { transform: rotate(0deg); }
+  58.5%      { transform: rotate(28deg); }
+  59.5%      { transform: rotate(-28deg); }
+  60.5%      { transform: rotate(28deg); }
+  61.5%      { transform: rotate(-28deg); }
+  62.5%      { transform: rotate(22deg); }
+  63.5%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes deco-trineo-pierna-der {
+  0%, 37.5%  { transform: rotate(0deg); }
+  38.5%      { transform: rotate(-28deg); }
+  39.5%      { transform: rotate(28deg); }
+  40.5%      { transform: rotate(-28deg); }
+  41.5%      { transform: rotate(28deg); }
+  42.5%      { transform: rotate(-22deg); }
+  43.5%, 57.5% { transform: rotate(0deg); }
+  58.5%      { transform: rotate(-28deg); }
+  59.5%      { transform: rotate(28deg); }
+  60.5%      { transform: rotate(-28deg); }
+  61.5%      { transform: rotate(28deg); }
+  62.5%      { transform: rotate(-22deg); }
+  63.5%, 100% { transform: rotate(0deg); }
+}
+
+/* Brazo de trabajo: pistola vibrante -> martillazos fluidos -> aceitera -> saludo de éxito */
+@keyframes deco-trineo-brazo {
+  0%, 23%   { transform: rotate(12deg); }
+  /* Pit 1: ráfagas de pistola neumática */
+  25%       { transform: rotate(-6deg); }
+  26.5%     { transform: rotate(-13deg); }
+  28%       { transform: rotate(-4deg); }
+  29.5%     { transform: rotate(-13deg); }
+  31%       { transform: rotate(-5deg); }
+  32.5%     { transform: rotate(-14deg); }
+  34%       { transform: rotate(-4deg); }
+  35.5%     { transform: rotate(-14deg); }
+  37.5%     { transform: rotate(14deg); }
+  /* Sprint atrás */
+  42.5%     { transform: rotate(18deg); }
+  /* Pit 2: 3 martillazos con impulso */
+  44.5%     { transform: rotate(42deg); }
+  46.5%     { transform: rotate(-36deg); }
+  48.5%     { transform: rotate(42deg); }
+  50.5%     { transform: rotate(-36deg); }
+  52.5%     { transform: rotate(42deg); }
+  54.5%     { transform: rotate(-34deg); }
+  57%       { transform: rotate(14deg); }
+  /* Sprint frente */
+  62.5%     { transform: rotate(16deg); }
+  /* Pit 3: 2 chorros de aceitera mágica */
+  64.5%     { transform: rotate(-12deg); }
+  66%       { transform: rotate(-24deg); }
+  67.5%     { transform: rotate(-10deg); }
+  69%       { transform: rotate(-24deg); }
+  /* Brazo arriba triunfal */
+  71.5%     { transform: rotate(46deg); }
+  75%, 100% { transform: rotate(12deg); }
+}
+
+/* Cambio automático de herramientas por fase del Pit Stop */
+@keyframes deco-trineo-tool-pistola {
+  0%, 21.5%   { opacity: 0; }
+  22.5%, 38%  { opacity: 1; }
+  39%, 100%   { opacity: 0; }
+}
+
+@keyframes deco-trineo-tool-martillo {
+  0%, 42%     { opacity: 0; }
+  43.5%, 57.5% { opacity: 1; }
+  58.5%, 100% { opacity: 0; }
+}
+
+@keyframes deco-trineo-tool-aceitera {
+  0%, 62%     { opacity: 0; }
+  63.5%, 72.5% { opacity: 1; }
+  73.5%, 100% { opacity: 0; }
+}
+
+/* Gato hidráulico: aparece, levanta y se retira */
+@keyframes deco-trineo-gato {
+  0%, 20%     { opacity: 0; transform: translateX(18px); }
+  22%         { opacity: 1; transform: translateX(0px); }
+  67.5%       { opacity: 1; transform: translateX(0px); }
+  70.5%, 100% { opacity: 0; transform: translateX(20px); }
+}
+
+@keyframes deco-trineo-gato-brazo {
+  0%, 21.5%   { transform: rotate(18deg); }
+  23.5%, 66%  { transform: rotate(-10deg); }
+  68.5%, 100% { transform: rotate(18deg); }
+}
+
+@keyframes deco-trineo-humo-vis {
+  0%, 2%    { opacity: 0; }
+  4%, 64%   { opacity: 1; }
+  68%, 100% { opacity: 0; }
+}
+
+@keyframes deco-trineo-humo-sube {
+  0%   { transform: translate(0, 0) scale(0.45); opacity: 0; }
+  22%  { opacity: 0.88; }
+  100% { transform: translate(-14px, -34px) scale(1.85); opacity: 0; }
+}
+
+@keyframes deco-trineo-polvo {
+  0%, 12%   { opacity: 0; transform: scale(0.35); }
+  13.5%     { opacity: 0.92; transform: scale(1); }
+  18%       { opacity: 0; transform: translateY(-7px) scale(1.6); }
+  100%      { opacity: 0; transform: scale(0.35); }
+}
+
+@keyframes deco-trineo-sprint-polvo {
+  0%, 38%     { opacity: 0; transform: translateX(28px) scale(0.4); }
+  40%         { opacity: 0.85; transform: translateX(0px) scale(1); }
+  43%         { opacity: 0; transform: translateX(-24px) scale(1.3); }
+  58%         { opacity: 0; transform: translateX(-24px) scale(0.4); }
+  60%         { opacity: 0.85; transform: translateX(0px) scale(1); }
+  63%, 100%   { opacity: 0; transform: translateX(24px) scale(1.3); }
+}
+
+@keyframes deco-trineo-chispas-frente {
+  0%, 25%     { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  26.5%       { opacity: 1; transform: scale(1.15) rotate(14deg); }
+  28%         { opacity: 0.35; transform: scale(0.65) rotate(28deg); }
+  29.5%       { opacity: 1; transform: scale(1.2) rotate(-14deg); }
+  31%         { opacity: 0; transform: scale(0.4) rotate(0deg); }
+  32.5%       { opacity: 1; transform: scale(1.2) rotate(18deg); }
+  34.5%       { opacity: 0.4; transform: scale(0.7) rotate(-18deg); }
+  35.8%       { opacity: 1; transform: scale(1.25) rotate(26deg); }
+  37.5%, 100% { opacity: 0; transform: scale(0.3) rotate(40deg); }
+}
+
+@keyframes deco-trineo-chispas-atras {
+  0%, 45.5%   { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  46.8%       { opacity: 1; transform: scale(1.2) rotate(16deg); }
+  48.5%       { opacity: 0; transform: scale(0.4) rotate(32deg); }
+  49.5%       { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  50.8%       { opacity: 1; transform: scale(1.25) rotate(-16deg); }
+  52.5%       { opacity: 0; transform: scale(0.4) rotate(-32deg); }
+  53.5%       { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  54.8%       { opacity: 1; transform: scale(1.25) rotate(20deg); }
+  56.5%, 100% { opacity: 0; transform: scale(0.3) rotate(40deg); }
+}
+
+@keyframes deco-trineo-spray {
+  0%, 64.5%   { opacity: 0; transform: translate(8px, 0) scale(0.4); }
+  66.2%       { opacity: 1; transform: translate(-2px, -2px) scale(1.05); }
+  67.6%       { opacity: 0.25; transform: translate(-8px, -4px) scale(0.8); }
+  69.2%       { opacity: 1; transform: translate(-4px, -2px) scale(1.15); }
+  71.5%, 100% { opacity: 0; transform: translate(-14px, -6px) scale(1.3); }
+}
+
+@keyframes deco-trineo-listo {
+  0%, 68%     { opacity: 0; transform: scale(0.25) rotate(-25deg); }
+  71%         { opacity: 1; transform: scale(1.18) rotate(10deg); }
+  74%         { opacity: 0.95; transform: scale(0.95) rotate(24deg); }
+  77.5%, 100% { opacity: 0; transform: scale(1.3) rotate(45deg); }
+}
+
+@keyframes deco-trineo-faro {
+  0%, 65%     { opacity: 0.22; }
+  69%, 79%    { opacity: 0.92; }
+  82%, 94%    { opacity: 1; }
+  96%, 100%   { opacity: 0.22; }
+}
+
+@keyframes deco-trineo-estela-vis {
+  0%, 80.5% { opacity: 0; }
+  83%, 93.5% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+
+@keyframes deco-trineo-turbo-pulso {
+  from { transform: scaleX(0.82) scaleY(0.88); opacity: 0.85; }
+  to   { transform: scaleX(1.22) scaleY(1.12); opacity: 1; }
+}
+
+@keyframes deco-trineo-estrella-flujo {
+  0%   { transform: translate(8px, -4px) scale(0.4) rotate(0deg); opacity: 0; }
+  20%  { opacity: 1; transform: translate(-10px, calc(var(--trineo-dy, 14px) * 0.3)) scale(1.15) rotate(45deg); }
+  100% { transform: translate(-54px, var(--trineo-dy, 14px)) scale(0.2) rotate(155deg); opacity: 0; }
+}
+
+/* ── Responsive ── */
+@media (max-width: 1120px) {
+  .deco-festiva__esquina {
+    display: none;
+  }
+
+  .deco-festiva--auth .deco-festiva__ala {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .deco-festiva__ala--izq {
+    left: calc(2.5% + 185px);
+    right: calc(50% + 52px);
+  }
+
+  .deco-festiva__ala--der {
+    left: calc(50% + 52px);
+    right: calc(2.5% + 185px);
+  }
+
+  .deco-trineo__escena {
+    transform: scale(0.84);
+    transform-origin: center bottom;
+  }
+}
+
+@media (max-width: 768px) {
+  .deco-festiva {
+    height: 155px;
+  }
+
+  .deco-festiva__ala,
+  .deco-festiva__ala-svg {
+    height: 135px;
+  }
+
+  .deco-trineo__escena {
+    transform: scale(0.74);
+    transform-origin: center bottom;
+  }
+
+  .deco-festiva__carril {
+    top: 34px;
+    height: 54px;
+  }
+
+  .deco-festiva__bus {
+    width: 102px;
+  }
+
+  .deco-festiva__accesorio {
+    top: -13px;
+    right: 4px;
+    width: 33px;
+    height: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .deco-festiva {
+    height: 92px;
+  }
+
+  .deco-festiva__ala {
+    display: none;
+  }
+
+  .deco-trineo__escenario {
+    left: 0;
+    right: 0;
+  }
+
+  .deco-trineo__escena {
+    transform: scale(0.64);
+    transform-origin: center bottom;
+  }
+
+  .deco-festiva__carril {
+    top: 38px;
+    height: 50px;
+  }
+
+  .deco-festiva__bus {
+    width: 88px;
+  }
+
+  .deco-festiva__accesorio {
+    top: -11px;
+    right: 4px;
+    width: 28px;
+    height: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deco-festiva__colgante,
+  .deco-festiva__destello,
+  .deco-festiva__pompon,
+  .deco-festiva__particula,
+  .deco-trineo__movil,
+  .deco-trineo__santa-abordo,
+  .deco-trineo__santa-mecanico,
+  .deco-trineo__torso,
+  .deco-trineo__cabeza,
+  .deco-trineo__gorro-cola,
+  .deco-trineo__pierna-izq,
+  .deco-trineo__pierna-der,
+  .deco-trineo__brazo,
+  .deco-trineo__herramienta--pistola,
+  .deco-trineo__herramienta--martillo,
+  .deco-trineo__herramienta--aceitera,
+  .deco-trineo__gato,
+  .deco-trineo__gato-brazo,
+  .deco-trineo__humo-grupo,
+  .deco-trineo__humo,
+  .deco-trineo__polvo,
+  .deco-trineo__sprint-polvo,
+  .deco-trineo__chispas-frente,
+  .deco-trineo__chispas-atras,
+  .deco-trineo__spray-magico,
+  .deco-trineo__listo,
+  .deco-trineo__faro-luz,
+  .deco-trineo__estela-magica,
+  .deco-trineo__turbo,
+  .deco-trineo__estrella {
+    animation: none;
+  }
+
+  .deco-trineo__movil,
+  .deco-trineo__santa-abordo {
+    opacity: 1;
+    transform: none;
+  }
+
+  .deco-trineo__santa-mecanico,
+  .deco-trineo__gato,
+  .deco-trineo__humo-grupo,
+  .deco-trineo__polvo,
+  .deco-trineo__sprint-polvo,
+  .deco-trineo__chispas-frente,
+  .deco-trineo__chispas-atras,
+  .deco-trineo__spray-magico,
+  .deco-trineo__listo,
+  .deco-trineo__estela-magica {
+    opacity: 0;
+  }
+
+  .deco-festiva__unidad {
+    animation: none;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
