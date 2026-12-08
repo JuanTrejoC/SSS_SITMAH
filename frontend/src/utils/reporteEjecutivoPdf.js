@@ -1446,6 +1446,15 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   const etiquetaSlaPdfCorta = slaEsHabilPdf ? `${slaMetaHorasPdf}h háb.` : `${slaMetaHorasPdf}h`
   const etiquetaSlaPdfLarga = slaEsHabilPdf ? `${slaMetaHorasPdf} HRS HÁBILES` : `${slaMetaHorasPdf} HRS`
 
+  const mttrMinPdf = kpis.mttrMin != null
+    ? Number(kpis.mttrMin)
+    : Math.round((Number(kpis.mttrHoras) || 0) * 60)
+  const mttrTextoPdf = !mttrMinPdf || mttrMinPdf <= 0
+    ? `0 ${slaEsHabilPdf ? 'min háb.' : 'min'}`
+    : mttrMinPdf < 60
+      ? `${mttrMinPdf} ${slaEsHabilPdf ? 'min háb.' : 'min'}`
+      : `${Math.round((mttrMinPdf / 60) * 10) / 10} ${slaEsHabilPdf ? 'hrs háb.' : 'hrs'}`
+
   const tarjetasKpi = [
     {
       titulo: 'TASA DE RESOLUCIÓN',
@@ -1455,7 +1464,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     },
     {
       titulo: 'TIEMPO DE RESOLUCIÓN',
-      valor: `${kpis.mttrHoras} ${slaEsHabilPdf ? 'hrs háb.' : 'hrs'}`,
+      valor: mttrTextoPdf,
       sub: kpis.mttrHoras <= slaMetaHorasPdf ? `Dentro de meta (<= ${etiquetaSlaPdfCorta})` : `Por encima de ${etiquetaSlaPdfCorta}`,
       accent: [105, 27, 49]
     },

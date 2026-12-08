@@ -426,8 +426,15 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
 
   fueraDeTiempoLista.sort((a, b) => b.horas - a.horas);
 
-  const tiempoPromedioHoras = duracionesResolucionMs.length > 0
-    ? Math.round((calcularMediana(duracionesResolucionMs) / HORA_MS) * 10) / 10
+  const MINUTO_MS = 60000;
+  const medianaResolucionMs = duracionesResolucionMs.length > 0
+    ? calcularMediana(duracionesResolucionMs)
+    : 0;
+  const tiempoPromedioHoras = medianaResolucionMs > 0
+    ? Math.round((medianaResolucionMs / HORA_MS) * 10) / 10
+    : 0;
+  const tiempoPromedioMin = medianaResolucionMs > 0
+    ? Math.max(1, Math.round(medianaResolucionMs / MINUTO_MS))
     : 0;
 
   const totalEvaluadosSla = slaDentro + slaFuera;
@@ -445,7 +452,6 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
   });
 
   const duracionesPrimeraRespMs = [];
-  const MINUTO_MS = 60000;
 
   reportesActivos.forEach(r => {
     if (r.estado === 'abierto') return;
@@ -478,8 +484,8 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     : 0;
 
   // Garantizar coherencia visual/matemática cuando ambos existen
-  if (tiempoPromedioHoras > 0 && primeraRespuestaMin > Math.round(tiempoPromedioHoras * 60)) {
-    primeraRespuestaMin = Math.round(tiempoPromedioHoras * 60);
+  if (tiempoPromedioMin > 0 && primeraRespuestaMin > tiempoPromedioMin) {
+    primeraRespuestaMin = tiempoPromedioMin;
   }
 
   // Comparativa contra periodo anterior
@@ -862,6 +868,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     kpis: {
       tasaResolucion,
       mttrHoras: tiempoPromedioHoras,
+      mttrMin: tiempoPromedioMin,
       primeraRespuestaMin,
       cumplimientoSla,
       slaDentro,

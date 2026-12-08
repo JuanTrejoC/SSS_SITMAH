@@ -53,11 +53,13 @@ const CARD = {
   padding: '1.25rem'
 }
 
-function formatearTiempoRespuesta(minutos) {
-  if (!minutos || minutos <= 0) return { valor: '0', unidad: 'min' }
-  if (minutos < 60) return { valor: String(minutos), unidad: 'min' }
+function formatearTiempoRespuesta(minutos, esHabil = false) {
+  const sufMin = esHabil ? 'min háb.' : 'min'
+  const sufHrs = esHabil ? 'hrs háb.' : 'hrs'
+  if (!minutos || minutos <= 0) return { valor: '0', unidad: sufMin }
+  if (minutos < 60) return { valor: String(minutos), unidad: sufMin }
   const horas = Math.round((minutos / 60) * 10) / 10
-  return { valor: String(horas), unidad: 'hrs' }
+  return { valor: String(horas), unidad: sufHrs }
 }
 
 function obtenerFechaIsoLocal(date = new Date()) {
@@ -718,6 +720,10 @@ export default function Estadisticas() {
   }
 
   const primeraRespFmt = formatearTiempoRespuesta(kpis.primeraRespuestaMin)
+  const mttrMinCalculado = kpis.mttrMin != null
+    ? Number(kpis.mttrMin)
+    : Math.round((Number(kpis.mttrHoras) || 0) * 60)
+  const mttrFmt = formatearTiempoRespuesta(mttrMinCalculado, slaEsHabil)
 
   const fueraDeTiempoLista = useMemo(() => {
     if (Array.isArray(stats?.fueraDeTiempoLista)) {
@@ -1211,7 +1217,7 @@ export default function Estadisticas() {
                   <Clock size={16} color={COLORS.guinda} />
                 </div>
                 <div style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
-                  {kpis.mttrHoras} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{slaEsHabil ? 'hrs háb.' : 'hrs'}</span>
+                  {mttrFmt.valor} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{mttrFmt.unidad}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                   <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= slaMetaHoras ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
