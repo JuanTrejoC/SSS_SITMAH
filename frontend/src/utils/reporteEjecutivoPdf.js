@@ -5,6 +5,7 @@ import Chart from 'chart.js/auto'
 import logoSitrachSrc from '../assets/logoSSS_hd.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { obtenerRangoSemanaTexto } from './dateUtils'
+import { formatearNombrePorApellido } from './formatoNombre'
 
 /**
  * Carga una imagen a Base64 o HTMLImageElement para jsPDF
@@ -345,7 +346,7 @@ function generarGraficaFlujoSankeyBase64(flujo, total) {
 
   const scale = 3
   const W = 720
-  const H = 212
+  const H = 228
   const canvas = document.createElement('canvas')
   canvas.width = W * scale
   canvas.height = H * scale
@@ -357,11 +358,11 @@ function generarGraficaFlujoSankeyBase64(flujo, total) {
   ctx.fillRect(0, 0, W, H)
 
   const headerY = 16
-  const topY = 30
-  const padBot = 12
+  const topY = 32
+  const padBot = 16
   const colX = [178, 368, 558]
   const nodeW = 13
-  const gap = 12
+  const gap = 11
 
   const paletaOrigen = ['#691B31', '#BC955B', '#4B5563', '#8C2D46', '#9A743B']
   const colColors = {
@@ -406,10 +407,26 @@ function generarGraficaFlujoSankeyBase64(flujo, total) {
     const activos = (items || []).filter(i => i.value > 0)
     const usableH = H - topY - padBot - Math.max(activos.length - 1, 0) * gap
     const sum = activos.reduce((a, b) => a + b.value, 0) || 1
+    const minH = Math.min(20, usableH / Math.max(activos.length, 1))
+
+    // Calcular alturas respetando minH y reajustando el excedente para que NUNCA se desborde ni se corte abajo
+    const heights = activos.map(item => Math.max(minH, (item.value / sum) * usableH))
+    const totalRaw = heights.reduce((a, b) => a + b, 0)
+    if (totalRaw > usableH) {
+      const exceso = totalRaw - usableH
+      const holguraTotal = heights.reduce((a, h) => a + Math.max(0, h - minH), 0)
+      if (holguraTotal > 0) {
+        for (let i = 0; i < heights.length; i++) {
+          const holgura = Math.max(0, heights[i] - minH)
+          heights[i] -= (holgura / holguraTotal) * exceso
+        }
+      }
+    }
+
     let y = topY
     const map = {}
     activos.forEach((item, idx) => {
-      const h = Math.max(16, (item.value / sum) * usableH)
+      const h = heights[idx]
       const rawLabel = colLabels[item.id] || item.label || item.id
       map[item.id] = {
         id: item.id,
@@ -798,7 +815,7 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
     const bodyDetalle = reportes.map((r, idx) => [
       String(idx + 1),
       r.folio || `RT-${r.id}`,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.area?.nombre || '—',
       r.equipo || 'General',
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase()
@@ -1123,7 +1140,7 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
     const bodyDetalle = reportes.map((r, idx) => [
       String(idx + 1),
       r.folio || `RI-${r.id}`,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.sede?.nombre || '—',
       r.equipo || 'Infraestructura',
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase()
@@ -1489,7 +1506,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   let secNum = 1
   const roman = (n) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 1] || String(n)
 
-  const boxH = 74
+  const boxH = 77
   asegurarEspacio(boxH + 14)
   currentY = dibujarBarraSeccion(
     doc,
@@ -1503,15 +1520,22 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   doc.setLineWidth(0.3)
   doc.roundedRect(margin, currentY, contentWidth, boxH, 2, 2, 'FD')
 
-  // Parte superior: Diagrama de flujo Sankey a ancho completo
-  const sankeyH = 51
+  // Parte superior: Diagrama de flujo Sankey a ancho completo respetando proporción exacta sin recorte
+  const sankeyH = 54
   try {
     const sankeyImg = generarGraficaFlujoSankeyBase64(stats?.flujoSankey, totales.total)
     if (sankeyImg) {
-      const imgW = contentWidth - 6
-      const imgH = Math.min(sankeyH - 2, imgW * (212 / 720))
+      const ratio = 720 / 228
+      const maxW = contentWidth - 6
+      const maxH = sankeyH - 2
+      let imgW = maxW
+      let imgH = imgW / ratio
+      if (imgH > maxH) {
+        imgH = maxH
+        imgW = imgH * ratio
+      }
       const imgX = margin + (contentWidth - imgW) / 2
-      const imgY = currentY + 1.5 + (sankeyH - 2 - imgH) / 2
+      const imgY = currentY + 1 + (sankeyH - 2 - imgH) / 2
       doc.addImage(sankeyImg, 'PNG', imgX, imgY, imgW, imgH)
     } else {
       doc.setFontSize(8.5)
@@ -1887,7 +1911,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       head: [['#', 'TÉCNICO', 'RESUELTOS', 'EN PROCESO', 'TOTAL ATENDIDOS', 'PARTICIPACIÓN']],
       body: tecnicosPdf.map((t, i) => [
         String(i + 1),
-        t.nombre,
+        formatearNombrePorApellido(t.nombre),
         String(t.resueltos),
         String(t.enProceso),
         String(t.atendidos),
@@ -2041,10 +2065,10 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       String(idx + 1),
       r.folio || '—',
       r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.tipo === 'Semáforo' ? (r.crucero || r.estacion || '—') : `${r.area || '—'} / ${r.sede || '—'}`,
       r.categoriaDetalle || r.categoria || '—',
-      r.tecnicoNombre || 'Sin asignar',
+      r.tecnicoNombre ? formatearNombrePorApellido(r.tecnicoNombre) : 'Sin asignar',
       r.estado === 'resuelto' ? 'Resuelto' : r.estado === 'en_proceso' ? 'En Proceso' : 'Pendiente'
     ])
 

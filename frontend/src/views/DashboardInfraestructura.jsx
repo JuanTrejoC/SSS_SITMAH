@@ -10,6 +10,7 @@ import VisorFotoModal from '../components/VisorFotoModal'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoInfraestructuraPDF } from '../utils/reporteEjecutivoPdf'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function DashboardInfraestructura() {
   const { user } = useAuth()
@@ -1012,7 +1013,7 @@ export default function DashboardInfraestructura() {
                           {formatFolio(rep.folio, rep.id, 'infraestructura')}
                         </td>
                         <td style={{ padding: '0.85rem 1rem' }}>
-                          <div style={{ fontWeight: '600', color: '#111827' }}>{(rep.solicitante || '').toUpperCase()}</div>
+                          <div style={{ fontWeight: '600', color: '#111827' }}>{formatearNombrePorApellido(rep.solicitante || '')}</div>
                           <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{rep.cargo?.nombre || rep.email}</div>
                         </td>
                         <td style={{ padding: '0.85rem 1rem' }}>
@@ -1203,7 +1204,7 @@ export default function DashboardInfraestructura() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', fontSize: '0.875rem' }}>
-                <div><strong>Solicitante:</strong> <p style={{ margin: '0.2rem 0 0 0', color: '#4B5563' }}>{(verDetalle.solicitante || '').toUpperCase()}</p></div>
+                <div><strong>Solicitante:</strong> <p style={{ margin: '0.2rem 0 0 0', color: '#4B5563' }}>{formatearNombrePorApellido(verDetalle.solicitante || '')}</p></div>
                 <div><strong>Cargo:</strong> <p style={{ margin: '0.2rem 0 0 0', color: '#4B5563' }}>{verDetalle.cargo?.nombre || 'General'}</p></div>
                 <div><strong>Área / Dirección:</strong> <p style={{ margin: '0.2rem 0 0 0', color: '#4B5563' }}>{verDetalle.area?.nombre || 'N/A'}</p></div>
                 <div><strong>Sede / Inmueble:</strong> <p style={{ margin: '0.2rem 0 0 0', color: '#4B5563' }}>{verDetalle.sede?.nombre || 'N/A'}</p></div>

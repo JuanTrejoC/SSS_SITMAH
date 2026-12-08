@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { FaChevronDown, FaSearch, FaTimes } from 'react-icons/fa';
 import { PERSONAL_SITMAH, buscarPersonalSitmah } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 
 export default function PersonalAutocomplete({
   value = '',
@@ -48,7 +49,7 @@ export default function PersonalAutocomplete({
     setIsOpen(false);
     setSearch('');
     if (empleado) {
-      const nombreMayus = String(empleado.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      const nombreMayus = formatearNombrePorApellido(empleado.nombre || '');
       if (onChange) onChange(nombreMayus);
       if (onSelect) onSelect({ ...empleado, nombre: nombreMayus });
     } else {
@@ -92,7 +93,7 @@ export default function PersonalAutocomplete({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: '0.5rem' }}>
-          {value ? String(value).toUpperCase() : placeholder}
+          {value ? formatearNombrePorApellido(value) : placeholder}
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
@@ -195,7 +196,7 @@ export default function PersonalAutocomplete({
                 {search.trim() && (
                   <button
                     type="button"
-                    onClick={() => handleSeleccionar({ nombre: search.trim().replace(/\s+/g, ' ').toUpperCase(), cargo: '', direccion: '' })}
+                    onClick={() => handleSeleccionar({ nombre: formatearNombrePorApellido(search), cargo: '', direccion: '' })}
                     style={{
                       padding: '0.35rem 0.75rem',
                       backgroundColor: '#691B31',
@@ -206,14 +207,14 @@ export default function PersonalAutocomplete({
                       fontSize: '0.825rem'
                     }}
                   >
-                    Usar "{search.trim().replace(/\s+/g, ' ').toUpperCase()}"
+                    Usar "{formatearNombrePorApellido(search)}"
                   </button>
                 )}
               </div>
             ) : (
               filteredPersonal.map(p => {
-                const nombreUpper = String(p.nombre || '').toUpperCase();
-                const isSelected = nombreUpper === String(value || '').trim().toUpperCase();
+                const nombreUpper = formatearNombrePorApellido(p.nombre || '');
+                const isSelected = nombreUpper === formatearNombrePorApellido(value || '');
                 return (
                   <div
                     key={p.nombre}

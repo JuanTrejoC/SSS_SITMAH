@@ -14,6 +14,7 @@ import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notifi
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
 import { formatearCategoriaOtro } from '../utils/categoriaOtro'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function DashboardOficinas() {
   const { user } = useAuth()
@@ -1057,7 +1058,7 @@ export default function DashboardOficinas() {
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                          {(r.solicitante || '').toUpperCase()}
+                          {formatearNombrePorApellido(r.solicitante || '')}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                           <div>{r.area?.nombre || '—'}</div>
@@ -1214,7 +1215,7 @@ export default function DashboardOficinas() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
-                <div><strong>Solicitante:</strong> {(verDetalle.solicitante || '').toUpperCase()}</div>
+                <div><strong>Solicitante:</strong> {formatearNombrePorApellido(verDetalle.solicitante || '')}</div>
                 <div><strong>Cargo:</strong> {verDetalle.cargo?.nombre || '—'}</div>
                 <div><strong>Correo:</strong> {verDetalle.email}</div>
                 <div><strong>Teléfono:</strong> {verDetalle.telefono || '—'}</div>
@@ -1241,7 +1242,7 @@ export default function DashboardOficinas() {
                   <div style={{ gridColumn: '1 / -1' }}><strong>Fecha Resolución:</strong> {new Date(verDetalle.fechaResolucion).toLocaleString()}</div>
                 )}
                 {verDetalle.atendidoPor && (
-                  <div style={{ gridColumn: '1 / -1' }}><strong>Atendido por:</strong> {verDetalle.atendidoPor.nombre} ({verDetalle.atendidoPor.username})</div>
+                  <div style={{ gridColumn: '1 / -1' }}><strong>Atendido por:</strong> {formatearNombrePorApellido(verDetalle.atendidoPor.nombre)} ({verDetalle.atendidoPor.username})</div>
                 )}
                 <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
                   <strong>Descripción del Incidente:</strong>

@@ -11,6 +11,7 @@ import VisorFotoModal from '../components/VisorFotoModal'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoSemaforoPDF } from '../utils/reporteEjecutivoPdf'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function DashboardSemaforos() {
   const { user } = useAuth()
@@ -992,7 +993,7 @@ export default function DashboardSemaforos() {
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                          {(r.jefeTurno || r.jefe_turno) ? String(r.jefeTurno || r.jefe_turno).toUpperCase() : '—'}
+                          {(r.jefeTurno || r.jefe_turno) ? formatearNombrePorApellido(r.jefeTurno || r.jefe_turno) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                           {r.origen || '—'}
@@ -1107,7 +1108,7 @@ export default function DashboardSemaforos() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
-                <div><strong>Nombre de quien reporta:</strong> {(verDetalle.jefeTurno || verDetalle.jefe_turno) ? String(verDetalle.jefeTurno || verDetalle.jefe_turno).toUpperCase() : '—'}</div>
+                <div><strong>Nombre de quien reporta:</strong> {(verDetalle.jefeTurno || verDetalle.jefe_turno) ? formatearNombrePorApellido(verDetalle.jefeTurno || verDetalle.jefe_turno) : '—'}</div>
                 <div><strong>Origen del Reporte:</strong> {verDetalle.origen || '—'}</div>
                 <div><strong>Crucero Afectado:</strong> {verDetalle.crucero?.nombre || '—'}</div>
                 <div><strong>Tipo de Falla:</strong> {obtenerTextoFalla(verDetalle)}</div>

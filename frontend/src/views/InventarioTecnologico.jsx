@@ -17,6 +17,7 @@ import {
 import { generarResguardoDocx } from '../utils/resguardoDocx';
 import { registrarResguardo } from '../utils/registrarResguardo';
 import { buscarPersonalSitmah, PERSONAL_SITMAH, CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import logoSitrachSrc from '../assets/logoSSS.png';
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png';
@@ -773,7 +774,7 @@ export default function InventarioTecnologico() {
         ],
         [
           { content: 'Responsable Asignado:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [71, 85, 105] } },
-          { content: item.responsable || 'SIN ASIGNAR', styles: { fontStyle: 'bold' } },
+          { content: item.responsable ? formatearNombrePorApellido(item.responsable) : 'SIN ASIGNAR', styles: { fontStyle: 'bold' } },
           { content: 'Cargo:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [71, 85, 105] } },
           { content: item.cargoResponsable || 'N/A' }
         ],
@@ -904,7 +905,7 @@ export default function InventarioTecnologico() {
       doc.setFontSize(8);
       doc.setFont(undefined, 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text(item.responsable ? item.responsable.toUpperCase() : 'NOMBRE Y FIRMA', leftColX + colWidth / 2, firmaY + 19, { align: 'center' });
+      doc.text(item.responsable ? formatearNombrePorApellido(item.responsable) : 'NOMBRE Y FIRMA', leftColX + colWidth / 2, firmaY + 19, { align: 'center' });
       doc.setFont(undefined, 'normal');
       doc.setFontSize(7);
       doc.setTextColor(100);
@@ -1296,7 +1297,7 @@ export default function InventarioTecnologico() {
             : (tipoMeta?.label || (eq.tipo ? eq.tipo.charAt(0).toUpperCase() + eq.tipo.slice(1).replace(/_/g, ' ') : 'N/A'));
           tableRows.push([
             tipoNombre,
-            eq.responsable ? `${eq.responsable}${eq.cargoResponsable ? `\n${eq.cargoResponsable}` : ''}` : 'N/A',
+            eq.responsable ? `${formatearNombrePorApellido(eq.responsable)}${eq.cargoResponsable ? `\n${eq.cargoResponsable}` : ''}` : 'N/A',
             eq.numeroInventario || 'N/A',
             eq.numeroSerie || 'N/A',
             eq.marca || 'N/A',
@@ -2241,7 +2242,7 @@ export default function InventarioTecnologico() {
                               {eq.marca || '—'} {eq.modelo || '—'}
                             </td>
                             <td style={{ padding: '0.75rem 1rem', color: '#334155' }}>
-                              {eq.responsable ? eq.responsable.toUpperCase() : '—'}
+                              {eq.responsable ? formatearNombrePorApellido(eq.responsable) : '—'}
                               {eq.cargoResponsable && <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{eq.cargoResponsable}</div>}
                             </td>
                             {['escritorio', 'laptop', 'servidor', 'tableta'].includes(dashboardTipo) && (
@@ -2340,7 +2341,7 @@ export default function InventarioTecnologico() {
                     </td>
                     <td style={{ padding: '1.25rem' }}>
                       <div>
-                        <div style={{ fontWeight: '600', color: '#1e293b' }}>{item.responsable ? item.responsable.toUpperCase() : 'N/A'}</div>
+                        <div style={{ fontWeight: '600', color: '#1e293b' }}>{item.responsable ? formatearNombrePorApellido(item.responsable) : 'N/A'}</div>
                         {item.cargoResponsable && (
                           <div style={{ fontSize: '0.9rem', color: '#64748b' }}>{item.cargoResponsable}</div>
                         )}

@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEstadisticasPDF } from '../utils/reporteEjecutivoPdf'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 import Swal from 'sweetalert2'
 import {
   Clock,
@@ -190,10 +191,23 @@ function DiagramaFlujo({ flujo, total }) {
       const activos = items.filter(i => i.value > 0)
       const usableH = H - padY * 2 - Math.max(activos.length - 1, 0) * gap
       const sum = activos.reduce((a, b) => a + b.value, 0) || 1
+      const minH = Math.min(18, usableH / Math.max(activos.length, 1))
+      const heights = activos.map(item => Math.max(minH, (item.value / sum) * usableH))
+      const totalRaw = heights.reduce((a, b) => a + b, 0)
+      if (totalRaw > usableH) {
+        const exceso = totalRaw - usableH
+        const holguraTotal = heights.reduce((a, h) => a + Math.max(0, h - minH), 0)
+        if (holguraTotal > 0) {
+          for (let i = 0; i < heights.length; i++) {
+            const holgura = Math.max(0, heights[i] - minH)
+            heights[i] -= (holgura / holguraTotal) * exceso
+          }
+        }
+      }
       let y = padY
       const map = {}
       activos.forEach((item, idx) => {
-        const h = Math.max(14, (item.value / sum) * usableH)
+        const h = heights[idx]
         const rawLabel = colLabels[item.id] || item.label || item.id
         map[item.id] = {
           id: item.id,
@@ -1766,7 +1780,8 @@ export default function Estadisticas() {
                         const pctBarraProceso = (tec.enProceso / totalAtendidosGlobal) * 100
                         const activo = tecnicoFiltro === tec.nombre
                         const esLider = idx === 0
-                        const iniciales = tec.nombre
+                        const nombreTecFmt = formatearNombrePorApellido(tec.nombre)
+                        const iniciales = nombreTecFmt
                           .split(/\s+/)
                           .filter(Boolean)
                           .slice(0, 2)
@@ -1827,7 +1842,7 @@ export default function Estadisticas() {
                                 </span>
                                 <div style={{ minWidth: 0 }}>
                                   <div style={{ fontSize: '0.88rem', fontWeight: 700, color: COLORS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {tec.nombre}
+                                    {nombreTecFmt}
                                   </div>
                                   <div style={{ fontSize: '0.74rem', color: COLORS.textMuted, marginTop: '0.08rem' }}>
                                     <strong style={{ color: COLORS.guinda }}>{tec.resueltos}</strong> {tec.resueltos === 1 ? 'resuelto' : 'resueltos'}
@@ -2072,7 +2087,7 @@ export default function Estadisticas() {
                     Mostrando {reportesFiltrados.length} de {totales.total} reportes
                     {soloFueraDeTiempo ? ` · Filtrado por fuera de tiempo (+${etiquetaSlaCorta})` : ''}
                     {soloSinFirma ? ' · Filtrado por resueltos sin firma' : ''}
-                    {tecnicoFiltro ? ` · Técnico: ${tecnicoFiltro}` : ''}
+                    {tecnicoFiltro ? ` · Técnico: ${formatearNombrePorApellido(tecnicoFiltro)}` : ''}
                   </p>
                 </div>
 
@@ -2092,7 +2107,7 @@ export default function Estadisticas() {
                         color: '#FFFFFF'
                       }}
                     >
-                      Técnico: {tecnicoFiltro} ×
+                      Técnico: {formatearNombrePorApellido(tecnicoFiltro)} ×
                     </button>
                   )}
                   {moduloFiltro !== 'semaforo' && ((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
@@ -2243,7 +2258,7 @@ export default function Estadisticas() {
                               {r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                              {r.solicitante ? String(r.solicitante).toUpperCase() : '—'}
+                              {r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                               <div>{lineaPrincipalUbicacion}</div>

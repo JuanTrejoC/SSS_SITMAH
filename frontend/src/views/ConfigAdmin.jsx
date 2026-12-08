@@ -7,6 +7,7 @@ import {
 import Swal from 'sweetalert2'
 import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function ConfigAdmin() {
   const { user } = useAuth()
@@ -800,7 +801,7 @@ export default function ConfigAdmin() {
                             {catalogoSeleccionado === 'usuarios' && (
                               <>
                                 <td style={{ padding: '0.6rem 0.8rem', fontWeight: '500' }}>{item.username}</td>
-                                <td style={{ padding: '0.6rem 0.8rem' }}>{item.nombre}</td>
+                                <td style={{ padding: '0.6rem 0.8rem' }}>{formatearNombrePorApellido(item.nombre)}</td>
                                 <td style={{ padding: '0.6rem 0.8rem' }}>
                                   <span style={{ padding: '0.15rem 0.4rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '600', backgroundColor: item.rol === 'admin' ? '#dcfce7' : '#e0e7ff', color: item.rol === 'admin' ? '#15803d' : '#3730a3' }}>
                                     {item.rol === 'admin' ? 'Administrador' : item.rol === 'infraestructura' ? 'Infraestructura' : item.rol}
@@ -811,7 +812,7 @@ export default function ConfigAdmin() {
 
                             {catalogoSeleccionado === 'correos' && (
                               <>
-                                <td style={{ padding: '0.6rem 0.8rem', fontWeight: '500' }}>{item.nombre}</td>
+                                <td style={{ padding: '0.6rem 0.8rem', fontWeight: '500' }}>{formatearNombrePorApellido(item.nombre)}</td>
                                 <td style={{ padding: '0.6rem 0.8rem' }}>{item.correo}</td>
                               </>
                             )}

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { notificarCambioReporte } from '../utils/notificacionesLeidas'
 import ModalCamara from './ModalCamara'
 import VisorFotoModal from './VisorFotoModal'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function AtencionReporte({ reporte, tipo, user: propUser, onActualizado, apiBaseUrl }) {
   const { user: contextUser } = useAuth() || {}
@@ -65,12 +66,12 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     return `${fecha}T${hora}${signo}${hh}:${mm}`
   }
 
-  const obtenerNombreSesion = () => currentUser?.nombre || currentUser?.username || ''
+  const obtenerNombreSesion = () => formatearNombrePorApellido(currentUser?.nombre || currentUser?.username || '')
 
   const [datosCierre, setDatosCierre] = useState(() => {
     const fh = extraerFechaYHora(reporte?.fechaResolucion)
     return {
-      tecnicoAtendio: reporte?.tecnicoAtendio || obtenerNombreSesion(),
+      tecnicoAtendio: reporte?.tecnicoAtendio ? formatearNombrePorApellido(reporte.tecnicoAtendio) : obtenerNombreSesion(),
       fechaAtencion: fh.fecha,
       horaAtencion: fh.hora,
       diagnostico: reporte?.diagnosticoSolucion || '',
@@ -84,7 +85,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   useEffect(() => {
     const fh = extraerFechaYHora(reporte?.fechaResolucion)
     setDatosCierre({
-      tecnicoAtendio: reporte?.tecnicoAtendio || obtenerNombreSesion(),
+      tecnicoAtendio: reporte?.tecnicoAtendio ? formatearNombrePorApellido(reporte.tecnicoAtendio) : obtenerNombreSesion(),
       fechaAtencion: fh.fecha,
       horaAtencion: fh.hora,
       diagnostico: reporte?.diagnosticoSolucion || '',
@@ -1094,7 +1095,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
           <div>
-            <strong>Quién Atendió:</strong> {reporte.tecnicoAtendio || reporte.atendidoPor?.nombre || reporte.atendidoPor?.username || 'Personal Asignado'}
+            <strong>Quién Atendió:</strong> {formatearNombrePorApellido(reporte.tecnicoAtendio || reporte.atendidoPor?.nombre || reporte.atendidoPor?.username || 'Personal Asignado')}
           </div>
 
           <div>

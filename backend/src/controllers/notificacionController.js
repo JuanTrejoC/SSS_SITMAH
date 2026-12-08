@@ -1,6 +1,7 @@
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
 const { formatearCategoriaOtro } = require('../utils/categoriaOtro');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const filtroExcluirInfra = {
   NOT: {
@@ -57,7 +58,7 @@ async function obtenerNotificaciones(req, res) {
         tipo: 'infraestructura',
         tipoLabel: 'Infraestructura',
         folio: r.folio || `RI-${r.id}`,
-        solicitante: r.solicitante || 'Usuario',
+        solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : 'Usuario',
         detalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Incidencia de infraestructura', 75),
         ubicacion: r.sede?.nombre || r.area?.nombre || 'Instalaciones',
         prioridad: r.prioridad || 'media',
@@ -133,7 +134,7 @@ async function obtenerNotificaciones(req, res) {
       tipo: 'oficina',
       tipoLabel: 'Tecnológico',
       folio: r.folio || `OF-${r.id}`,
-      solicitante: r.solicitante || 'Usuario',
+      solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : 'Usuario',
       detalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Incidencia tecnológica', 75),
       ubicacion: r.sede?.nombre || r.area?.nombre || 'Oficinas',
       prioridad: r.prioridad || 'media',
@@ -148,7 +149,7 @@ async function obtenerNotificaciones(req, res) {
       tipo: 'semaforo',
       tipoLabel: 'Semafórico',
       folio: r.folio || `SEM-${r.id}`,
-      solicitante: r.jefeTurno || 'Jefe de turno',
+      solicitante: r.jefeTurno ? formatearNombrePorApellido(r.jefeTurno) : 'Jefe de turno',
       detalle: formatearCategoriaOtro(r.tipoFalla?.nombre, r.descripcion, 'Falla semafórica', 75),
       ubicacion: r.crucero?.nombre || r.estacion?.nombre || 'Vía pública',
       prioridad: r.prioridad || 'alta',

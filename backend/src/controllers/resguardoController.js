@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const uploadsDir = path.join(__dirname, '../../uploads');
 
@@ -12,7 +13,7 @@ function borrarArchivo(nombre) {
 }
 
 const normalizarNombreMayus = (val) =>
-  typeof val === 'string' ? val.trim().replace(/\s+/g, ' ').toUpperCase() : '';
+  typeof val === 'string' ? formatearNombrePorApellido(val) : '';
 
 const recortar = (val, maxLen) => {
   if (val === null || val === undefined) return val;

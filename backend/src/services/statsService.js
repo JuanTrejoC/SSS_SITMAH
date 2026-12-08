@@ -1,5 +1,6 @@
 const prisma = require('../config/db');
 const { formatearCategoriaOtro } = require('../utils/categoriaOtro');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 function esReporteInfraestructura(r) {
   const folio = (r.folio || '').toUpperCase();
@@ -280,9 +281,9 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
 
   const obtenerNombreTecnico = (r) => {
     const manual = String(r.tecnicoAtendio || '').trim();
-    if (manual) return manual;
+    if (manual) return formatearNombrePorApellido(manual);
     const usuario = String(r.atendidoPor?.nombre || r.atendidoPor?.username || '').trim();
-    return usuario || null;
+    return usuario ? formatearNombrePorApellido(usuario) : null;
   };
 
   const mapTec = soloTecnologicos.map(r => ({
@@ -290,7 +291,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Oficina',
     tipoEtiqueta: 'Tecnológicos',
     folio: r.folio || `RT-${r.id}`,
-    solicitante: r.solicitante,
+    solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : '',
     categoria: r.categoria?.nombre || 'Soporte General',
     categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Soporte General', 65),
     descripcion: r.descripcion || '',
@@ -313,7 +314,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Infraestructura',
     tipoEtiqueta: 'Infraestructura',
     folio: r.folio || `RI-${r.id}`,
-    solicitante: r.solicitante,
+    solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : '',
     categoria: r.categoria?.nombre || 'Infraestructura',
     categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Infraestructura', 65),
     descripcion: r.descripcion || '',
@@ -336,7 +337,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Semáforo',
     tipoEtiqueta: 'Semáforos',
     folio: r.folio || `RS-${r.id}`,
-    solicitante: r.jefeTurno,
+    solicitante: r.jefeTurno ? formatearNombrePorApellido(r.jefeTurno) : '',
     notas: r.descripcion,
     descripcion: r.descripcion || '',
     crucero: r.crucero?.nombre || 'N/A',

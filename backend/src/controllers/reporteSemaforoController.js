@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 const { generarFolio } = require('../services/folioService');
 const { registrarHistorial, obtenerHistorial } = require('../services/historialService');
 const { enviarNotificacionAdmins } = require('../services/mailService');
@@ -62,7 +63,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteSemaforo.create({
     data: {
       folio,
-      jefeTurno: data.jefe_turno.trim().replace(/\s+/g, ' ').toUpperCase(),
+      jefeTurno: formatearNombrePorApellido(data.jefe_turno),
       origen: data.origen || null,
       estacionId: resolvedEstacionId,
       cruceroId: data.crucero_id,
@@ -244,7 +245,7 @@ async function cambiarEstado(req, res) {
     atendidoPorId: req.usuario.id,
   };
 
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (firma_satisfaccion !== undefined) data.firmaSatisfaccion = firma_satisfaccion;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (estado === 'resuelto') {
@@ -525,7 +526,7 @@ async function modificarResuelto(req, res) {
   if (tipo_falla_id !== undefined) data.tipoFallaId = tipo_falla_id;
   if (descripcion !== undefined) data.descripcion = descripcion;
   if (hora_dano !== undefined) data.horaDano = new Date(hora_dano);
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (fecha_resolucion !== undefined) {
     const parsedFecha = parsearFechaMexico(fecha_resolucion);

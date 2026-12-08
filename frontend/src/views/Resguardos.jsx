@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { generarResguardoDocx, generarResguardoConsolidadoDocx } from '../utils/resguardoDocx';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH, PERSONAL_SITMAH } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 
 const normalizarTextoPersona = (txt) =>
   String(txt || '')
@@ -515,7 +516,7 @@ function Resguardos() {
         const key = normalizarClavePersona(r.nombreResguardante);
         if (key && !mapa.has(key)) {
           mapa.set(key, {
-            nombre: r.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
+            nombre: formatearNombrePorApellido(r.nombreResguardante),
             cargo: r.cargo || '',
             direccion: r.direccion || r.area || ''
           });
@@ -529,7 +530,7 @@ function Resguardos() {
         const key = normalizarClavePersona(nombre);
         if (key && !mapa.has(key)) {
           mapa.set(key, {
-            nombre: nombre.trim().replace(/\s+/g, ' ').toUpperCase(),
+            nombre: formatearNombrePorApellido(nombre),
             cargo: i.cargo || i.cargoResponsable || '',
             direccion: i.direccion || i.areaUbicacion || ''
           });
@@ -850,7 +851,7 @@ function Resguardos() {
         },
         body: JSON.stringify({
           ...form,
-          nombreResguardante: form.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
+          nombreResguardante: formatearNombrePorApellido(form.nombreResguardante),
           area: form.direccion || form.area || 'General'
         })
       });
@@ -1168,7 +1169,7 @@ function Resguardos() {
       if (!clave || mapa.has(clave)) return;
       mapa.set(clave, {
         clave,
-        nombre: String(emp.nombre || '').trim().replace(/\s+/g, ' ').toUpperCase(),
+        nombre: formatearNombrePorApellido(emp.nombre || ''),
         cargo: emp.cargo || '',
         direccion: emp.direccion || '',
         areaFuncional: emp.areaFuncional || '',
@@ -1184,7 +1185,7 @@ function Resguardos() {
       if (!mapa.has(clave)) {
         mapa.set(clave, {
           clave,
-          nombre: (nombre || 'SIN ASIGNAR').toUpperCase(),
+          nombre: nombre ? formatearNombrePorApellido(nombre) : 'SIN ASIGNAR',
           cargo: r.cargo || '',
           direccion: r.direccion || r.area || '',
           areaFuncional: '',

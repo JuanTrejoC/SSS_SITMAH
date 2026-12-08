@@ -8,6 +8,7 @@ import { generarResguardoDocx } from '../utils/resguardoDocx';
 import { registrarResguardo } from '../utils/registrarResguardo';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 
 export default function InventarioMobiliario() {
   const { user } = useAuth() || {};
@@ -345,7 +346,7 @@ export default function InventarioMobiliario() {
                   </div>
                 </td>
                 <td style={{ padding: '1rem' }}>
-                  <span style={{ fontWeight: '600', color: '#1E293B' }}>{(m.nombreResguardante || '').toUpperCase()}</span>
+                  <span style={{ fontWeight: '600', color: '#1E293B' }}>{formatearNombrePorApellido(m.nombreResguardante || '')}</span>
                   {m.cargo && <><br/><span style={{ fontSize: '0.75rem', color: '#64748B' }}>{m.cargo}</span></>}
                   {m.direccion && <><br/><span style={{ fontSize: '0.75rem', color: '#BC955B' }}>{m.direccion}</span></>}
                 </td>

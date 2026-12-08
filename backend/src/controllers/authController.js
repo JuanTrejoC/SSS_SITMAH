@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const loginSchema = z.object({
   username: z.string().min(1, 'Usuario requerido'),
@@ -46,7 +47,7 @@ async function login(req, res) {
     usuario: {
       id: usuario.id,
       username: usuario.username,
-      nombre: usuario.nombre,
+      nombre: usuario.nombre ? formatearNombrePorApellido(usuario.nombre) : usuario.nombre,
       email: usuario.email,
       rol: usuario.rol,
     },
@@ -85,7 +86,7 @@ async function renovar(req, res) {
     usuario: {
       id: usuario.id,
       username: usuario.username,
-      nombre: usuario.nombre,
+      nombre: usuario.nombre ? formatearNombrePorApellido(usuario.nombre) : usuario.nombre,
       email: usuario.email,
       rol: usuario.rol,
     },

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE_URL } from '../../config';
+import { formatearNombrePorApellido } from '../../utils/formatoNombre';
 import Swal from 'sweetalert2';
 import { 
   FaBell, 
@@ -351,7 +352,7 @@ export default function NotificationCenter() {
             Se quitará la notificación del folio <strong>${notif.folio}</strong> de la campana para que no siga saturando tu vista.
           </p>
           <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; font-size: 0.82rem;">
-            <div><strong>Solicitante:</strong> ${notif.solicitante}</div>
+            <div><strong>Solicitante:</strong> ${formatearNombrePorApellido(notif.solicitante)}</div>
             <div><strong>Antigüedad:</strong> ${mensajeTiempo}</div>
             <div><strong>Detalle:</strong> ${notif.detalle || 'Sin detalle'}</div>
           </div>
@@ -711,7 +712,7 @@ export default function NotificationCenter() {
                       </div>
 
                       <div className="notification-solicitante">
-                        {notif.solicitante} • <span style={{ color: '#64748B', fontWeight: '400' }}>{notif.ubicacion}</span>
+                        {formatearNombrePorApellido(notif.solicitante)} • <span style={{ color: '#64748B', fontWeight: '400' }}>{notif.ubicacion}</span>
                       </div>
 
                       <div className="notification-detalle">

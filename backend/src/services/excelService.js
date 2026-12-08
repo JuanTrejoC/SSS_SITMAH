@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const path = require('path');
 const fs = require('fs');
 const sizeOf = require('image-size');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 function aplicarEstiloTabla(sheet) {
   // Activar líneas de cuadrícula para que siempre sean visibles
@@ -651,7 +652,7 @@ async function exportarReportesOficina(reportes, incluirImagenes = false, meta =
       i + 1,
       r.folio || `RT-${r.id}`,
       fechaStr,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.cargo?.nombre || r.cargo || 'General',
       r.area?.nombre || '—',
       r.sede?.nombre || '—',
@@ -660,7 +661,9 @@ async function exportarReportesOficina(reportes, incluirImagenes = false, meta =
       (r.prioridad || 'Media').toUpperCase(),
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase(),
       r.diagnosticoSolucion || r.diagnostico_solucion || r.descripcion || '—',
-      r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre || 'No asignado',
+      (r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        ? formatearNombrePorApellido(r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        : 'No asignado',
       ...(tieneImagenes ? [''] : []),
     ];
 
@@ -867,14 +870,16 @@ async function exportarReportesSemaforo(reportes, incluirImagenes = false, meta 
       r.folio || `RS-${r.id}`,
       r.crucero?.nombre || '—',
       r.tipoFalla?.nombre || 'Falla no especificada',
-      r.origen || r.jefeTurno || '—',
+      r.origen || (r.jefeTurno ? formatearNombrePorApellido(r.jefeTurno) : '—'),
       fechaDanoStr,
       fechaRepStr,
       fechaResStr,
       (r.prioridad || 'Media').toUpperCase(),
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase(),
       r.diagnosticoSolucion || r.diagnostico_solucion || r.descripcion || '—',
-      r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre || 'No asignado',
+      (r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        ? formatearNombrePorApellido(r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        : 'No asignado',
       ...(tieneImagenes ? [''] : []),
     ];
 
@@ -1054,7 +1059,7 @@ async function exportarReportesInfraestructura(reportes, incluirImagenes = false
       i + 1,
       r.folio || `RI-${r.id}`,
       fechaStr,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.cargo?.nombre || r.cargo || 'General',
       r.area?.nombre || '—',
       r.sede?.nombre || '—',
@@ -1063,7 +1068,9 @@ async function exportarReportesInfraestructura(reportes, incluirImagenes = false
       (r.prioridad || 'Media').toUpperCase(),
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase(),
       r.diagnosticoSolucion || r.diagnostico_solucion || r.descripcion || '—',
-      r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre || 'No asignado',
+      (r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        ? formatearNombrePorApellido(r.tecnicoAtendio || r.tecnico_atendio || r.atendidoPor?.nombre)
+        : 'No asignado',
       ...(tieneImagenes ? [''] : []),
     ];
 
@@ -1319,7 +1326,7 @@ async function exportarInventarioExistencias(existencias, incluirImagenes = fals
 
     const rowData = {
       tipo: formatearTipoEquipo(e.tipo, det),
-      responsable: e.responsable ? `${e.responsable}${e.cargoResponsable ? `\n${e.cargoResponsable}` : ''}` : 'N/A',
+      responsable: e.responsable ? `${formatearNombrePorApellido(e.responsable)}${e.cargoResponsable ? `\n${e.cargoResponsable}` : ''}` : 'N/A',
       numeroInventario: e.numeroInventario || 'N/A',
       numeroSerie: e.numeroSerie || 'N/A',
       marcaModelo: `${e.marca || 'N/A'} \n ${e.modelo || 'N/A'}`,
@@ -1605,7 +1612,7 @@ async function exportarInventarioMobiliario(mobiliario) {
       direccion: m.direccion || 'N/A',
       subdireccion: m.subdireccion || 'N/A',
       area: m.area || 'N/A',
-      nombreResguardante: m.nombreResguardante || 'N/A',
+      nombreResguardante: m.nombreResguardante ? formatearNombrePorApellido(m.nombreResguardante) : 'N/A',
     });
   }
 
