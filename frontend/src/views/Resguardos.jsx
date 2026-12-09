@@ -1018,22 +1018,35 @@ function Resguardos() {
     setSubiendoId(ids[0]);
     try {
       const actualizados = new Map();
-      for (const id of ids) {
+      if (ids.length > 1) {
+        // Subir 1 solo archivo PDF consolidado y enlazarlo a todos los folios sin duplicar en disco
         const fd = new FormData();
         fd.append('archivo', archivo);
-        const res = await fetch(`${API_BASE_URL}/api/resguardos/${id}/firmado`, {
+        fd.append('ids', JSON.stringify(ids));
+        const res = await fetch(`${API_BASE_URL}/api/resguardos/firmado-lote`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${user.token}` },
+          body: fd
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error || 'No se pudo subir el archivo PDF consolidado');
+        (json.data || []).forEach(item => actualizados.set(item.id, item));
+      } else {
+        const fd = new FormData();
+        fd.append('archivo', archivo);
+        const res = await fetch(`${API_BASE_URL}/api/resguardos/${ids[0]}/firmado`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${user.token}` },
           body: fd
         });
         const json = await res.json();
         if (!res.ok || !json.ok) throw new Error(json.error || 'No se pudo subir el archivo PDF');
-        actualizados.set(id, json.data);
+        actualizados.set(ids[0], json.data);
       }
       setResguardos(prev => prev.map(r => (actualizados.has(r.id) ? { ...r, ...actualizados.get(r.id) } : r)));
       Swal.fire({
         icon: 'success',
-        title: ids.length > 1 ? `PDF firmado guardado en ${ids.length} resguardos` : 'PDF firmado guardado',
+        title: ids.length > 1 ? `PDF consolidado guardado (${ids.length} bienes)` : 'PDF firmado guardado',
         timer: 1600,
         showConfirmButton: false
       });
@@ -1041,6 +1054,117 @@ function Resguardos() {
       Swal.fire('Error', err.message || 'No se pudo subir el archivo', 'error');
     } finally {
       setSubiendoId(null);
+    }
+  };
+
+  // Agrupa los resguardos firmados por archivo PDF real (y agrupa también lotes consolidados previos subidos en el mismo instante)
+  const agruparPdfsFirmados = (listaActivos = []) => {
+    const firmados = (listaActivos || []).filter(r => !!r.archivoFirmado);
+    if (firmados.length === 0) return [];
+
+    // 1) Agrupar por mismo nombre de archivo físico
+    const porArchivo = new Map();
+    firmados.forEach((r) => {
+      const key = String(r.archivoFirmado).trim();
+      if (!porArchivo.has(key)) porArchivo.set(key, []);
+      porArchivo.get(key).push(r);
+    });
+
+    const grupos = [];
+    const sueltos = [];
+    porArchivo.forEach((lista) => {
+      if (lista.length > 1) {
+        grupos.push(lista);
+      } else {
+        sueltos.push(lista[0]);
+      }
+    });
+
+    // 2) Compatibilidad con lotes consolidados subidos antes de este cambio (mismo instante <= 6 seg entre consecutivos)
+    if (sueltos.length > 1) {
+      const ordenados = [...sueltos].sort((a, b) => {
+        const ta = a.fechaFirmado ? new Date(a.fechaFirmado).getTime() : 0;
+        const tb = b.fechaFirmado ? new Date(b.fechaFirmado).getTime() : 0;
+        return ta - tb;
+      });
+      let bloque = [ordenados[0]];
+      for (let i = 1; i < ordenados.length; i++) {
+        const prevT = ordenados[i - 1].fechaFirmado ? new Date(ordenados[i - 1].fechaFirmado).getTime() : 0;
+        const currT = ordenados[i].fechaFirmado ? new Date(ordenados[i].fechaFirmado).getTime() : 0;
+        if (prevT > 0 && currT > 0 && Math.abs(currT - prevT) <= 6000) {
+          bloque.push(ordenados[i]);
+        } else {
+          grupos.push(bloque);
+          bloque = [ordenados[i]];
+        }
+      }
+      grupos.push(bloque);
+    } else if (sueltos.length === 1) {
+      grupos.push(sueltos);
+    }
+
+    return grupos
+      .map((lista) => {
+        const ordenadosDesc = [...lista].sort((a, b) => (b.id || 0) - (a.id || 0));
+        const fechaMax = ordenadosDesc.reduce((max, r) => {
+          const t = r.fechaFirmado ? new Date(r.fechaFirmado).getTime() : 0;
+          return t > max ? t : max;
+        }, 0);
+        return {
+          key: ordenadosDesc.map(r => r.id).join('-'),
+          representante: ordenadosDesc[0],
+          resguardos: ordenadosDesc,
+          esConsolidado: ordenadosDesc.length > 1,
+          fechaFirmado: fechaMax ? new Date(fechaMax) : null
+        };
+      })
+      .sort((a, b) => {
+        const ta = a.fechaFirmado ? a.fechaFirmado.getTime() : 0;
+        const tb = b.fechaFirmado ? b.fechaFirmado.getTime() : 0;
+        return tb - ta;
+      });
+  };
+
+  const eliminarFirmadoGrupo = async (grupo) => {
+    if (!grupo?.resguardos?.length) return;
+    if (!grupo.esConsolidado) {
+      return eliminarFirmado(grupo.representante);
+    }
+
+    const { isConfirmed } = await Swal.fire({
+      title: `¿Eliminar el PDF consolidado (${grupo.resguardos.length} bienes)?`,
+      text: 'Se retirará este archivo PDF de todos los bienes incluidos para que puedas volver a subirlo.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Sí, eliminar',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#dc2626'
+    });
+    if (!isConfirmed) return;
+
+    try {
+      const ids = grupo.resguardos.map(r => r.id);
+      const res = await fetch(`${API_BASE_URL}/api/resguardos/firmado-lote/eliminar`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`
+        },
+        body: JSON.stringify({ ids })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'No se pudo eliminar el PDF consolidado');
+      const actualizados = new Map((json.data || []).map(x => [x.id, x]));
+      setResguardos(prev => prev.map(x => (actualizados.has(x.id) ? { ...x, ...actualizados.get(x.id) } : x)));
+      Swal.fire({
+        title: 'PDF consolidado eliminado',
+        text: 'El documento firmado ha sido retirado correctamente.',
+        icon: 'success',
+        timer: 1600,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      Swal.fire('Error', err.message || 'No se pudo eliminar el PDF', 'error');
     }
   };
 
@@ -1313,6 +1437,16 @@ function Resguardos() {
     if (!personaExpedienteClave) return null;
     return directorioPersonal.find(p => p.clave === personaExpedienteClave) || null;
   }, [directorioPersonal, personaExpedienteClave]);
+
+  const modalPdfPersonaActual = useMemo(() => {
+    if (!modalPdfPersona) return null;
+    return directorioPersonal.find(p => p.clave === modalPdfPersona.clave) || modalPdfPersona;
+  }, [directorioPersonal, modalPdfPersona]);
+
+  const gruposPdfModal = useMemo(() => {
+    if (!modalPdfPersonaActual) return [];
+    return agruparPdfsFirmados(modalPdfPersonaActual.activos || []);
+  }, [modalPdfPersonaActual]);
 
   const conteosCategoria = useMemo(() => {
     const activos = (resguardos || []).filter(r => (r.estado || 'Activo') === 'Activo');
@@ -2278,86 +2412,139 @@ function Resguardos() {
         </div>
       )}
 
-      {/* Modal para Visualizar o Descargar PDF(s) firmados */}
-      {modalPdfPersona && (
+      {/* Modal para Visualizar o Descargar PDF(s) firmados (agrupados por documento PDF) */}
+      {modalPdfPersonaActual && (
         <div
           onClick={() => setModalPdfPersona(null)}
-          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2050, padding: '1.25rem' }}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2050, padding: '1rem' }}
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ backgroundColor: 'white', borderRadius: '14px', width: '94%', maxWidth: '600px', maxHeight: '85vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '100%', maxWidth: '680px', maxHeight: '85vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}
           >
-            <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '700', color: '#1e293b' }}>
+            <div style={{ padding: '1.15rem 1.4rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: '700', color: '#1e293b' }}>
                   Resguardos firmados (PDF)
                 </h2>
-                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b' }}>
-                  {modalPdfPersona.nombre}
+                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {modalPdfPersonaActual.nombre}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setModalPdfPersona(null)}
-                style={{ background: '#f1f5f9', border: 'none', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b', outline: 'none' }}
+                style={{ background: '#f1f5f9', border: 'none', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b', outline: 'none', flexShrink: 0 }}
               >
                 <FaTimes size={13} />
               </button>
             </div>
 
-            <div style={{ padding: '1rem 1.5rem', overflowY: 'auto' }}>
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                  <thead style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
-                    <tr>
-                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600' }}>Folio</th>
-                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600' }}>Bien / Equipo</th>
-                      <th style={{ padding: '0.75rem 0.9rem', fontWeight: '600', textAlign: 'center' }}>PDF</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(modalPdfPersona.activos || []).filter(r => !!r.archivoFirmado).map((r) => (
-                      <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '0.8rem 0.9rem', fontWeight: '700', color: '#691B31', whiteSpace: 'nowrap' }}>
-                          #{String(r.id || 0).padStart(4, '0')}
-                        </td>
-                        <td style={{ padding: '0.8rem 0.9rem' }}>
-                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '0.88rem' }}>{getNombreItem(r)}</div>
-                          {r.fechaFirmado && (
-                            <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                              Subido: {new Date(r.fechaFirmado).toLocaleDateString('es-MX')}
-                            </div>
+            <div style={{ padding: '1rem 1.4rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {gruposPdfModal.length === 0 ? (
+                <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '0.9rem' }}>
+                  No hay documentos PDF firmados activos para esta persona.
+                </div>
+              ) : (
+                gruposPdfModal.map((grupo) => (
+                  <div
+                    key={grupo.key}
+                    style={{
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '10px',
+                      padding: '0.95rem 1.05rem',
+                      backgroundColor: '#ffffff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.65rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {grupo.esConsolidado ? (
+                            <span style={{ backgroundColor: '#fdf2f4', color: '#691B31', border: '1px solid #f5cfd8', fontSize: '0.73rem', fontWeight: '700', padding: '0.16rem 0.5rem', borderRadius: '999px' }}>
+                              Consolidado · {grupo.resguardos.length} bienes
+                            </span>
+                          ) : (
+                            <span style={{ fontWeight: '700', color: '#691B31', fontSize: '0.85rem' }}>
+                              #{String(grupo.representante.id || 0).padStart(4, '0')}
+                            </span>
                           )}
-                        </td>
-                        <td style={{ padding: '0.8rem 0.9rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', gap: '0.45rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => visualizarFirmado(r)}
-                              title="Visualizar PDF"
-                              style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
-                            >
-                              <FaEye size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => descargarFirmado(r)}
-                              title="Descargar PDF"
-                              style={{ backgroundColor: '#fee2e2', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
-                            >
-                              <FaDownload size={15} />
-                            </button>
+                          <span style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.92rem' }}>
+                            {grupo.esConsolidado ? 'Resguardo consolidado firmado' : getNombreItem(grupo.representante)}
+                          </span>
+                        </div>
+                        {grupo.fechaFirmado && (
+                          <div style={{ marginTop: '0.25rem', fontSize: '0.77rem', color: '#64748b' }}>
+                            Subido: {grupo.fechaFirmado.toLocaleDateString('es-MX')}
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => visualizarFirmado(grupo.representante)}
+                          title="Visualizar PDF"
+                          style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.46rem 0.72rem', borderRadius: '7px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: '600', outline: 'none' }}
+                        >
+                          <FaEye size={13} /> Ver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => descargarFirmado(grupo.representante)}
+                          title="Descargar PDF"
+                          style={{ backgroundColor: '#fee2e2', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '0.46rem 0.72rem', borderRadius: '7px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: '600', outline: 'none' }}
+                        >
+                          <FaDownload size={13} /> Descargar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => eliminarFirmadoGrupo(grupo)}
+                          title={grupo.esConsolidado ? 'Eliminar PDF consolidado' : 'Eliminar PDF'}
+                          style={{ backgroundColor: '#f1f5f9', border: 'none', color: '#475569', cursor: 'pointer', padding: '0.48rem 0.55rem', borderRadius: '7px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                        >
+                          <FaTrashAlt size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {grupo.esConsolidado && (
+                      <div
+                        style={{
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #f1f5f9',
+                          borderRadius: '8px',
+                          padding: '0.55rem 0.75rem',
+                          maxHeight: '150px',
+                          overflowY: 'auto',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.32rem'
+                        }}
+                      >
+                        <div style={{ fontSize: '0.73rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.1rem' }}>
+                          Bienes incluidos en este PDF:
+                        </div>
+                        {grupo.resguardos.map((r) => (
+                          <div key={r.id} style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', fontSize: '0.82rem', color: '#334155' }}>
+                            <span style={{ fontWeight: '700', color: '#691B31', whiteSpace: 'nowrap' }}>
+                              #{String(r.id || 0).padStart(4, '0')}
+                            </span>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {getNombreItem(r)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
 
-            <div style={{ padding: '0.9rem 1.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ padding: '0.85rem 1.4rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 onClick={() => setModalPdfPersona(null)}

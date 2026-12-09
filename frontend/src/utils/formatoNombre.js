@@ -450,3 +450,87 @@ export function formatearNombrePorApellido(valor, opciones = {}) {
 
   return salida(crudo);
 }
+
+const PREPOSICIONES_MIN = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
+
+function capitalizarNombreSaludo(texto) {
+  return String(texto || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map((palabra, idx) => {
+      const lower = palabra.toLocaleLowerCase('es-MX');
+      if (idx > 0 && PREPOSICIONES_MIN.has(lower)) return lower;
+      return lower.charAt(0).toLocaleUpperCase('es-MX') + lower.slice(1);
+    })
+    .join(' ');
+}
+
+/**
+ * Formatea un nombre de persona para saludos empezando por NOMBRE(S) APELLIDO(S) en formato título
+ * (ej. "HERNANDEZ JOVANNY" -> "Jovanny Hernandez").
+ */
+export function formatearNombrePrimero(valor) {
+  if (valor == null) return '';
+
+  const crudo = String(valor).trim().replace(/\s+/g, ' ');
+  if (!crudo) return '';
+
+  if (/[\d/@()]/.test(crudo)) {
+    return crudo;
+  }
+
+  const palabras = crudo.split(' ').filter(Boolean);
+  if (palabras.length < 2) {
+    return capitalizarNombreSaludo(crudo);
+  }
+
+  const tokensNorm = palabras.map(limpiarParaComparar);
+  if (tokensNorm.some(t => PALABRAS_NO_PERSONA.has(t))) {
+    return capitalizarNombreSaludo(crudo);
+  }
+
+  const unidades = agruparUnidades(palabras);
+  if (unidades.length < 2) {
+    return capitalizarNombreSaludo(crudo);
+  }
+
+  const puntajes = unidades.map(puntuarUnidad);
+  const k = unidades.length;
+
+  // Evaluar mejor hipótesis "EMPIEZA POR APELLIDO" (s apellidos al inicio + k-s nombres al final)
+  let mejorScoreApellidoPrimero = -Infinity;
+  let mejorCorteS = -1;
+  for (let s = 1; s < k; s++) {
+    let score = 0;
+    if (k >= 3 && s === 2) score += 0.3;
+    for (let i = 0; i < s; i++) score += puntajes[i].surname;
+    for (let i = s; i < k; i++) score += puntajes[i].given;
+    if (score > mejorScoreApellidoPrimero) {
+      mejorScoreApellidoPrimero = score;
+      mejorCorteS = s;
+    }
+  }
+
+  // Evaluar mejor hipótesis "YA EMPIEZA POR NOMBRE" (g nombres al inicio + k-g apellidos al final)
+  let mejorScoreNombrePrimero = -Infinity;
+  for (let g = 1; g < k; g++) {
+    const numApellidos = k - g;
+    let score = 0.5; // ligera preferencia a conservar si ya empieza por nombre
+    if (k >= 3 && numApellidos === 2) score += 0.3;
+    for (let i = 0; i < g; i++) score += puntajes[i].given;
+    for (let i = g; i < k; i++) score += puntajes[i].surname;
+    if (score > mejorScoreNombrePrimero) {
+      mejorScoreNombrePrimero = score;
+    }
+  }
+
+  if (mejorCorteS > 0 && mejorScoreApellidoPrimero > mejorScoreNombrePrimero && mejorScoreApellidoPrimero >= 2) {
+    const nombres = unidades.slice(mejorCorteS).map(u => u.texto);
+    const apellidos = unidades.slice(0, mejorCorteS).map(u => u.texto);
+    return capitalizarNombreSaludo([...nombres, ...apellidos].join(' '));
+  }
+
+  return capitalizarNombreSaludo(crudo);
+}

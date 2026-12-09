@@ -12,6 +12,15 @@ function borrarArchivo(nombre) {
   fs.promises.unlink(ruta).catch(() => {});
 }
 
+// Solo borra el archivo físico si ningún otro resguardo sigue haciendo referencia a él (PDFs consolidados compartidos)
+async function borrarArchivoSiNoReferenciado(nombre) {
+  if (!nombre) return;
+  const usos = await prisma.resguardo.count({ where: { archivoFirmado: nombre } });
+  if (usos === 0) {
+    borrarArchivo(nombre);
+  }
+}
+
 const normalizarNombreMayus = (val) =>
   typeof val === 'string' ? formatearNombrePorApellido(val) : '';
 
@@ -600,10 +609,81 @@ async function subirFirmado(req, res) {
       }
     });
 
-    borrarArchivo(actual.archivoFirmado);
+    await borrarArchivoSiNoReferenciado(actual.archivoFirmado);
     ok(res, actualizado);
   } catch (error) {
     console.error('Error al subir resguardo firmado:', error);
+    fail(res, 'Error interno del servidor', 500);
+  }
+}
+
+// Sube UN SOLO archivo PDF consolidado y lo vincula a múltiples resguardos sin duplicar archivos en disco
+async function subirFirmadoLote(req, res) {
+  try {
+    if (!req.file) return fail(res, 'Selecciona un archivo PDF del resguardo firmado', 400);
+
+    let ids = [];
+    try {
+      const rawIds = req.body.ids;
+      if (Array.isArray(rawIds)) {
+        ids = rawIds.map(Number).filter(n => Number.isInteger(n) && n > 0);
+      } else if (typeof rawIds === 'string' && rawIds.trim()) {
+        const parsed = rawIds.trim().startsWith('[') ? JSON.parse(rawIds) : rawIds.split(',');
+        ids = parsed.map(Number).filter(n => Number.isInteger(n) && n > 0);
+      }
+    } catch {
+      ids = [];
+    }
+
+    ids = [...new Set(ids)];
+    if (ids.length === 0) {
+      borrarArchivo(req.file.filename);
+      return fail(res, 'Debes indicar al menos un resguardo para asociar el PDF', 400);
+    }
+
+    const existentes = await prisma.resguardo.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, archivoFirmado: true }
+    });
+
+    if (existentes.length === 0) {
+      borrarArchivo(req.file.filename);
+      return fail(res, 'No se encontraron resguardos válidos', 404);
+    }
+
+    const idsValidos = existentes.map(r => r.id);
+    const archivosAnteriores = [...new Set(existentes.map(r => r.archivoFirmado).filter(Boolean))];
+    const fechaAhora = new Date();
+
+    await prisma.resguardo.updateMany({
+      where: { id: { in: idsValidos } },
+      data: {
+        archivoFirmado: req.file.filename,
+        archivoFirmadoMime: 'application/pdf',
+        fechaFirmado: fechaAhora
+      }
+    });
+
+    const actualizados = await prisma.resguardo.findMany({
+      where: { id: { in: idsValidos } },
+      include: {
+        mobiliario: true,
+        equipoTecnologico: { include: { componentes: true } },
+        existencia: true,
+        controladorSemaforo: true
+      }
+    });
+
+    for (const anterior of archivosAnteriores) {
+      if (anterior !== req.file.filename) {
+        await borrarArchivoSiNoReferenciado(anterior);
+      }
+    }
+
+    ok(res, actualizados);
+  } catch (error) {
+    console.error('Error al subir resguardo firmado en lote:', error);
+    if (req.file?.filename) borrarArchivo(req.file.filename);
     fail(res, 'Error interno del servidor', 500);
   }
 }
@@ -650,10 +730,48 @@ async function eliminarFirmado(req, res) {
         controladorSemaforo: true
       }
     });
-    borrarArchivo(actual.archivoFirmado);
+    await borrarArchivoSiNoReferenciado(actual.archivoFirmado);
     ok(res, actualizado);
   } catch (error) {
     console.error('Error al eliminar resguardo firmado:', error);
+    fail(res, 'Error interno del servidor', 500);
+  }
+}
+
+async function eliminarFirmadoLote(req, res) {
+  try {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids = [...new Set(rawIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+    if (ids.length === 0) return fail(res, 'Debes indicar al menos un resguardo', 400);
+
+    const existentes = await prisma.resguardo.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, archivoFirmado: true }
+    });
+    const archivosAnteriores = [...new Set(existentes.map(r => r.archivoFirmado).filter(Boolean))];
+
+    await prisma.resguardo.updateMany({
+      where: { id: { in: ids } },
+      data: { archivoFirmado: null, archivoFirmadoMime: null, fechaFirmado: null }
+    });
+
+    const actualizados = await prisma.resguardo.findMany({
+      where: { id: { in: ids } },
+      include: {
+        mobiliario: true,
+        equipoTecnologico: { include: { componentes: true } },
+        existencia: true,
+        controladorSemaforo: true
+      }
+    });
+
+    for (const anterior of archivosAnteriores) {
+      await borrarArchivoSiNoReferenciado(anterior);
+    }
+
+    ok(res, actualizados);
+  } catch (error) {
+    console.error('Error al eliminar resguardos firmados en lote:', error);
     fail(res, 'Error interno del servidor', 500);
   }
 }
@@ -668,7 +786,9 @@ module.exports = {
   crear,
   actualizar,
   subirFirmado,
+  subirFirmadoLote,
   obtenerFirmado,
   eliminarFirmado,
+  eliminarFirmadoLote,
   generarPDF
 };

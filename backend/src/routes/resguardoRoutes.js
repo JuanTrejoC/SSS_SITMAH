@@ -56,6 +56,8 @@ const uploadPdf = multer({
   limits: { fileSize: 25 * 1024 * 1024 }
 });
 
+router.post('/firmado-lote', uploadPdf.single('archivo'), controller.subirFirmadoLote);
+router.post('/firmado-lote/eliminar', controller.eliminarFirmadoLote);
 router.post('/:id/firmado', uploadPdf.single('archivo'), controller.subirFirmado);
 router.delete('/:id/firmado', controller.eliminarFirmado);
 

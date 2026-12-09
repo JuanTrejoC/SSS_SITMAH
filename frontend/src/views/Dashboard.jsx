@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
-import { formatearNombrePorApellido } from '../utils/formatoNombre'
+import { formatearNombrePrimero } from '../utils/formatoNombre'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -102,7 +102,7 @@ export default function Dashboard() {
                 <span style={{ textTransform: 'capitalize', color: '#f3f4f6' }}>{fechaActual}</span>
               </div>
               <h1 style={{ fontSize: 'clamp(1.35rem, 3.5vw, 2.1rem)', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>
-                ¡Bienvenido{(user?.nombre || user?.username) ? `, ${formatearNombrePorApellido(user.nombre || user.username)}` : ''}!
+                ¡Bienvenido{(user?.nombre || user?.username) ? `, ${formatearNombrePrimero(user.nombre || user.username)}` : ''}!
               </h1>
               <p style={{ color: '#E5E7EB', margin: '0.5rem 0 0 0', fontSize: 'clamp(0.875rem, 2vw, 1.05rem)', maxWidth: '650px', opacity: 0.9 }}>
                 Panel general del Sistema Inteligente de Tránsito, Resguardo y Automatización de Control de Hidalgo (SITRAC-H). Gestiona y monitorea incidencias operativas, semafóricas y de infraestructura en tiempo real.
