@@ -7,7 +7,7 @@ import NotificationCenter from './NotificationCenter';
 import BuscadorGlobalModal from './BuscadorGlobalModal';
 import ThemeToggle from '../ThemeToggle';
 import { leerTemaCacheado, guardarTemaGlobalAdmin } from '../../utils/temaGlobal';
-import { formatearNombrePorApellido } from '../../utils/formatoNombre';
+import { formatearNombrePrimero } from '../../utils/formatoNombre';
 import DecoracionFestiva from '../DecoracionFestiva/DecoracionFestiva';
 import logoNuevo from '../../assets/logoSSS.png';
 import './Header.css';
@@ -248,12 +248,12 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
               <button
                 className="app-header__profile-btn"
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
-                title={estaEnLinea ? `${formatearNombrePorApellido(user.nombre)} • Activo en línea` : `${formatearNombrePorApellido(user.nombre)} • Desconectado`}
-                aria-label={`Perfil de ${formatearNombrePorApellido(user.nombre)} (${estaEnLinea ? 'En línea' : 'Desconectado'})`}
+                title={estaEnLinea ? `${formatearNombrePrimero(user.nombre)} • Activo en línea` : `${formatearNombrePrimero(user.nombre)} • Desconectado`}
+                aria-label={`Perfil de ${formatearNombrePrimero(user.nombre)} (${estaEnLinea ? 'En línea' : 'Desconectado'})`}
               >
                 <div className="profile-icon-wrapper">
                   <div className="profile-icon">
-                    {formatearNombrePorApellido(user.nombre).charAt(0).toUpperCase()}
+                    {formatearNombrePrimero(user.nombre).charAt(0).toUpperCase()}
                   </div>
                   <span
                     className={`profile-status-badge ${estaEnLinea ? 'online' : 'offline'}`}
@@ -265,7 +265,7 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
               {showProfileMenu && (
                 <div className="app-header__profile-menu">
                   <div className="profile-info">
-                    <span className="profile-name">{formatearNombrePorApellido(user.nombre)}</span>
+                    <span className="profile-name">{formatearNombrePrimero(user.nombre)}</span>
                     {user.username && <span className="profile-username">@{user.username}</span>}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.45rem' }}>
                       <span className="profile-role" style={{ textTransform: 'capitalize', margin: 0 }}>{user.rol}</span>
