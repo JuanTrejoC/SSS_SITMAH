@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { FaEye, FaTrashAlt, FaChevronRight, FaCogs, FaFileExcel, FaFilePdf, FaWrench, FaBoxes, FaTimes, FaExclamationTriangle, FaCheck } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { useAuth } from '../context/AuthContext'
@@ -7,6 +7,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
 import VisorFotoModal from '../components/VisorFotoModal'
+import PaginacionTabla from '../components/PaginacionTabla'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoInfraestructuraPDF } from '../utils/reporteEjecutivoPdf'
@@ -39,6 +40,8 @@ export default function DashboardInfraestructura() {
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [porPagina, setPorPagina] = useState(25)
 
   const [inventario, setInventario] = useState([])
   const [mostrarInventario, setMostrarInventario] = useState(false)
@@ -207,7 +210,7 @@ export default function DashboardInfraestructura() {
     if (!user?.token) return
     setCargando(true)
     try {
-      let url = `${API_BASE_URL}/api/admin/reportes/infraestructura?limit=100`
+      let url = `${API_BASE_URL}/api/admin/reportes/infraestructura?limit=5000`
       if (tipoFiltroFecha === 'dia' && diaFiltro) {
         url += `&dia=${diaFiltro}`
       } else if (tipoFiltroFecha === 'semana' && semanaFiltro) {
@@ -471,6 +474,7 @@ export default function DashboardInfraestructura() {
       if (estadoFiltro !== 'Todos') {
         const mapEstado = { 'Pendiente': 'abierto', 'En Proceso': 'en_proceso', 'Resuelto': 'resuelto', 'Sin Firma': 'resuelto' }
         if (mapEstado[estadoFiltro]) url += `estado=${mapEstado[estadoFiltro]}&`
+        if (estadoFiltro === 'Sin Firma') url += `sinFirma=true&`
       }
       if (busqueda) url += `keyword=${encodeURIComponent(busqueda)}&`
       if (incluirImagenes) url += `incluirImagenes=true&`
@@ -531,6 +535,16 @@ export default function DashboardInfraestructura() {
 
     return coincideBusqueda && coincideEstado
   })
+
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, estadoFiltro, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, porPagina])
+
+  const reportesPaginados = useMemo(() => {
+    if (porPagina === 0) return reportesFiltrados
+    const inicio = (paginaActual - 1) * porPagina
+    return reportesFiltrados.slice(inicio, inicio + porPagina)
+  }, [reportesFiltrados, paginaActual, porPagina])
 
   const obtenerNombreEstado = (estado) => {
     switch (estado) {
@@ -998,7 +1012,7 @@ export default function DashboardInfraestructura() {
                     </td>
                   </tr>
                 ) : (
-                  reportesFiltrados.map((rep) => {
+                  reportesPaginados.map((rep) => {
                     const esResuelto = rep.estado === 'resuelto'
                     const esProceso = rep.estado === 'en_proceso'
 
@@ -1153,6 +1167,17 @@ export default function DashboardInfraestructura() {
               </tbody>
             </table>
           </div>
+          {!cargando && (
+            <PaginacionTabla
+              totalItems={reportesFiltrados.length}
+              paginaActual={paginaActual}
+              porPagina={porPagina}
+              onCambiarPagina={setPaginaActual}
+              onCambiarPorPagina={setPorPagina}
+              colorAcento="#059669"
+              etiquetaItem="reportes"
+            />
+          )}
         </div>
 
         {/* MODAL DE DETALLES Y RESOLUCIÓN */}

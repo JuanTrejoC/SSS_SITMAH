@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import { FaExclamationCircle, FaCheckCircle, FaBars, FaLock, FaEye, FaEyeSlash, FaSearch, FaAdjust } from 'react-icons/fa';
+import { useAuth, obtenerUrlFotoPerfil } from '../../context/AuthContext';
+import { FaExclamationCircle, FaCheckCircle, FaBars, FaLock, FaEye, FaEyeSlash, FaSearch, FaAdjust, FaUser } from 'react-icons/fa';
 import Swal from 'sweetalert2';
 import NotificationCenter from './NotificationCenter';
 import BuscadorGlobalModal from './BuscadorGlobalModal';
@@ -21,6 +21,13 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
   const [errores, setErrores] = useState({ usuario: false, contrasena: false });
   const [mostrarBuscador, setMostrarBuscador] = useState(false);
   const [estaEnLinea, setEstaEnLinea] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [fotoError, setFotoError] = useState(false);
+
+  const fotoPerfilUrl = obtenerUrlFotoPerfil(user?.fotoPerfil, user?.token);
+
+  useEffect(() => {
+    setFotoError(false);
+  }, [user?.fotoPerfil]);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -253,7 +260,16 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
               >
                 <div className="profile-icon-wrapper">
                   <div className="profile-icon">
-                    {formatearNombrePrimero(user.nombre).charAt(0).toUpperCase()}
+                    {fotoPerfilUrl && !fotoError ? (
+                      <img
+                        src={fotoPerfilUrl}
+                        alt={formatearNombrePrimero(user.nombre)}
+                        className="profile-avatar-img"
+                        onError={() => setFotoError(true)}
+                      />
+                    ) : (
+                      formatearNombrePrimero(user.nombre).charAt(0).toUpperCase()
+                    )}
                   </div>
                   <span
                     className={`profile-status-badge ${estaEnLinea ? 'online' : 'offline'}`}
@@ -265,9 +281,27 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
               {showProfileMenu && (
                 <div className="app-header__profile-menu">
                   <div className="profile-info">
-                    <span className="profile-name">{formatearNombrePrimero(user.nombre)}</span>
-                    {user.username && <span className="profile-username">@{user.username}</span>}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.45rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                      <div className="profile-menu-avatar">
+                        {fotoPerfilUrl && !fotoError ? (
+                          <img
+                            src={fotoPerfilUrl}
+                            alt={formatearNombrePrimero(user.nombre)}
+                            className="profile-avatar-img"
+                            onError={() => setFotoError(true)}
+                          />
+                        ) : (
+                          formatearNombrePrimero(user.nombre).charAt(0).toUpperCase()
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <span className="profile-name" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {formatearNombrePrimero(user.nombre)}
+                        </span>
+                        {user.username && <span className="profile-username">@{user.username}</span>}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.55rem' }}>
                       <span className="profile-role" style={{ textTransform: 'capitalize', margin: 0 }}>{user.rol}</span>
                       <div className={`profile-status-pill ${estaEnLinea ? 'online' : 'offline'}`}>
                         <span className={`profile-status-dot ${estaEnLinea ? 'online' : 'offline'}`} />
@@ -275,6 +309,19 @@ export default function Header({ toggleSidebar, hideLogos, hideBackButton = fals
                       </div>
                     </div>
                   </div>
+                  <hr />
+                  <button
+                    type="button"
+                    className="profile-menu-btn"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      navigate('/mi-perfil');
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', textAlign: 'left', padding: '0.55rem 1rem', cursor: 'pointer', border: 'none', background: 'transparent' }}
+                  >
+                    <FaUser size={13} style={{ color: '#691B31' }} />
+                    <span>Mi Perfil</span>
+                  </button>
                   {(user.rol === 'administrador' || user.rol === 'admin') && (
                     <>
                       <hr />

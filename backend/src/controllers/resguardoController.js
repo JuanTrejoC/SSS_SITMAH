@@ -194,16 +194,27 @@ async function ejecutarSincronizacionResguardos() {
         if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
 
         if (!principal.archivoFirmado) {
+          const mobUpdatedMs = m.updatedAt ? new Date(m.updatedAt).getTime() : 0;
+          const resgUpdatedMs = principal.updatedAt ? new Date(principal.updatedAt).getTime() : 0;
+          const fuenteMasReciente = mobUpdatedMs > resgUpdatedMs + 2000;
+
           const cargoNuevo = recortar(m.cargo || principal.cargo || '', 150);
           const dirNueva = recortar(m.direccion || principal.direccion || '', 150);
           const areaNueva = recortar(m.direccion || principal.area || '', 150);
+          const descSinc = (principal.descripcionPdf && !fuenteMasReciente)
+            ? principal.descripcionPdf
+            : descripcionFinal;
+          const serieSinc = (principal.numeroSeriePdf && !fuenteMasReciente)
+            ? principal.numeroSeriePdf
+            : serieFinal;
+
           const cambio =
             principal.nombreResguardante !== resp ||
             (principal.cargo || '') !== cargoNuevo ||
             (principal.direccion || '') !== dirNueva ||
             (principal.area || '') !== areaNueva ||
-            (principal.descripcionPdf || '') !== descripcionFinal ||
-            (principal.numeroSeriePdf || '') !== serieFinal;
+            (principal.descripcionPdf || '') !== descSinc ||
+            (principal.numeroSeriePdf || '') !== serieSinc;
 
           if (cambio) {
             await prisma.resguardo.update({
@@ -213,8 +224,8 @@ async function ejecutarSincronizacionResguardos() {
                 cargo: cargoNuevo,
                 direccion: dirNueva,
                 area: areaNueva,
-                descripcionPdf: descripcionFinal,
-                numeroSeriePdf: serieFinal
+                descripcionPdf: descSinc,
+                numeroSeriePdf: serieSinc
               }
             });
           }
@@ -315,23 +326,37 @@ async function ejecutarSincronizacionResguardos() {
         if (sobrantes.length > 0) await depurarResguardosSobrantes(sobrantes);
 
         if (!principal.archivoFirmado) {
+          const eqUpdatedMs = Math.max(
+            eq.updatedAt ? new Date(eq.updatedAt).getTime() : 0,
+            ...((eq.componentes || []).map(c => (c.updatedAt ? new Date(c.updatedAt).getTime() : 0)))
+          );
+          const resgUpdatedMs = principal.updatedAt ? new Date(principal.updatedAt).getTime() : 0;
+          const fuenteMasReciente = eqUpdatedMs > resgUpdatedMs + 2000;
+
           const cargoNuevo = recortar(eq.cargoResponsable || principal.cargo || '', 150);
           const dirNueva = recortar(eq.direccion || principal.direccion || '', 150);
           const areaNueva = recortar(eq.direccion || principal.area || '', 150);
+          const descSinc = (principal.descripcionPdf && !fuenteMasReciente)
+            ? principal.descripcionPdf
+            : descripcionFinal;
+          const serieSinc = (principal.numeroSeriePdf && !fuenteMasReciente)
+            ? principal.numeroSeriePdf
+            : numeroSerieFinal;
+
           const cambio =
             principal.nombreResguardante !== nombreResp ||
             (principal.cargo || '') !== cargoNuevo ||
             (principal.direccion || '') !== dirNueva ||
             (principal.area || '') !== areaNueva ||
-            (principal.descripcionPdf || '') !== descripcionFinal ||
-            (principal.numeroSeriePdf || '') !== numeroSerieFinal;
+            (principal.descripcionPdf || '') !== descSinc ||
+            (principal.numeroSeriePdf || '') !== serieSinc;
 
           if (cambio) {
             await prisma.resguardo.update({
               where: { id: principal.id },
               data: {
-                descripcionPdf: descripcionFinal,
-                numeroSeriePdf: numeroSerieFinal,
+                descripcionPdf: descSinc,
+                numeroSeriePdf: serieSinc,
                 nombreResguardante: nombreResp,
                 cargo: cargoNuevo,
                 direccion: dirNueva,
@@ -522,18 +547,119 @@ async function crear(req, res) {
 
 async function actualizar(req, res) {
   try {
-    const { id } = req.params;
-    const { estado, observaciones, fechaDevolucion } = req.body;
+    const idNum = Number(req.params.id);
+    const actual = await prisma.resguardo.findUnique({ where: { id: idNum } });
+    if (!actual) {
+      return fail(res, 'Resguardo no encontrado', 404);
+    }
 
-    const data = { estado, observaciones };
+    const {
+      estado,
+      observaciones,
+      fechaDevolucion,
+      fechaPrestamo,
+      nombreResguardante,
+      cargo,
+      direccion,
+      area,
+      descripcionPdf,
+      numeroSeriePdf
+    } = req.body;
+
+    const data = {};
+    if (estado !== undefined) data.estado = estado;
+    if (observaciones !== undefined) {
+      const obsTrim = observaciones === null ? null : String(observaciones).trim();
+      data.observaciones = obsTrim || null;
+    }
+
     if (estado === 'Devuelto') {
       data.fechaDevolucion = fechaDevolucion ? new Date(fechaDevolucion) : new Date();
     } else if (fechaDevolucion) {
       data.fechaDevolucion = new Date(fechaDevolucion);
     }
 
+    if (fechaPrestamo !== undefined && fechaPrestamo !== null && String(fechaPrestamo).trim() !== '') {
+      const fpStr = String(fechaPrestamo).trim();
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(fpStr)
+        ? new Date(`${fpStr}T12:00:00Z`)
+        : new Date(fpStr);
+      if (!Number.isNaN(parsed.getTime())) {
+        data.fechaPrestamo = parsed;
+      }
+    }
+
+    let nombreNorm = null;
+    if (nombreResguardante !== undefined) {
+      nombreNorm = normalizarNombreMayus(nombreResguardante);
+      if (!nombreNorm) {
+        return fail(res, 'El nombre del resguardante no puede quedar vacío', 400);
+      }
+      data.nombreResguardante = recortar(nombreNorm, 150);
+    }
+
+    if (cargo !== undefined) {
+      data.cargo = cargo ? recortar(String(cargo).trim(), 150) : null;
+    }
+    if (direccion !== undefined) {
+      data.direccion = direccion ? recortar(String(direccion).trim(), 150) : null;
+    }
+    if (area !== undefined) {
+      data.area = area ? recortar(String(area).trim(), 150) : null;
+    } else if (direccion !== undefined) {
+      data.area = data.direccion;
+    }
+
+    if (descripcionPdf !== undefined) {
+      data.descripcionPdf = descripcionPdf === null ? null : String(descripcionPdf);
+    }
+    if (numeroSeriePdf !== undefined) {
+      const snTrim = numeroSeriePdf === null ? '' : String(numeroSeriePdf).trim();
+      data.numeroSeriePdf = snTrim ? recortar(snTrim, 100) : null;
+    }
+
+    // Sincronizar cambios de resguardante/cargo/dirección hacia el inventario origen ANTES de actualizar el resguardo
+    // para que resguardo.updatedAt quede >= equipo/mobiliario.updatedAt y no se sobreescriban ediciones manuales del Word.
+    const esDevolucion = estado === 'Devuelto';
+    if (!esDevolucion && actual.estado === 'Activo' && (nombreNorm !== null || cargo !== undefined || direccion !== undefined)) {
+      if (actual.equipoTecnologicoId) {
+        const updateEq = {};
+        if (nombreNorm !== null) updateEq.responsable = recortar(nombreNorm, 100);
+        if (cargo !== undefined) updateEq.cargoResponsable = cargo ? recortar(String(cargo).trim(), 100) : null;
+        if (direccion !== undefined) updateEq.direccion = direccion ? recortar(String(direccion).trim(), 150) : null;
+
+        if (Object.keys(updateEq).length > 0) {
+          await prisma.equipoTecnologico.update({
+            where: { id: actual.equipoTecnologicoId },
+            data: updateEq
+          }).catch(err => console.warn('Aviso sincronizando edición hacia equipoTecnologico:', err));
+
+          // Mantener alineados también los periféricos vinculados del kit
+          await prisma.equipoTecnologico.updateMany({
+            where: { equipoPrincipalId: actual.equipoTecnologicoId },
+            data: updateEq
+          }).catch(err => console.warn('Aviso sincronizando edición hacia periféricos:', err));
+        }
+      }
+      if (actual.mobiliarioId) {
+        const updateMob = {};
+        if (nombreNorm !== null) updateMob.nombreResguardante = recortar(nombreNorm, 150);
+        if (cargo !== undefined) updateMob.cargo = cargo ? recortar(String(cargo).trim(), 150) : null;
+        if (direccion !== undefined) updateMob.direccion = direccion ? recortar(String(direccion).trim(), 150) : null;
+
+        if (Object.keys(updateMob).length > 0) {
+          await prisma.inventarioMobiliario.update({
+            where: { id: actual.mobiliarioId },
+            data: updateMob
+          }).catch(err => console.warn('Aviso sincronizando edición hacia inventarioMobiliario:', err));
+        }
+      }
+    }
+
+    data.updatedAt = new Date();
+
     const resguardoActualizado = await prisma.resguardo.update({
-      where: { id: Number(id) },
+      where: { id: idNum },
       data,
       include: {
         mobiliario: true,

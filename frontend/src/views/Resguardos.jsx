@@ -2,11 +2,13 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FaClipboardCheck, FaPlus, FaSearch, FaFileWord, FaCheck,
   FaCouch, FaDesktop, FaTrafficLight, FaChevronDown, FaTimes, FaUpload,
-  FaDownload, FaUndo, FaTrashAlt, FaExchangeAlt, FaFilePdf, FaEye, FaFolderOpen
+  FaDownload, FaUndo, FaTrashAlt, FaExchangeAlt, FaFilePdf, FaEye, FaFolderOpen,
+  FaEdit, FaExclamationTriangle
 } from 'react-icons/fa';
 import Swal from 'sweetalert2';
 import { useAuth } from '../context/AuthContext';
 import { generarResguardoDocx, generarResguardoConsolidadoDocx } from '../utils/resguardoDocx';
+import { abrirVistaPreviaPdfBlob } from '../utils/visorPdf';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH, PERSONAL_SITMAH } from '../data/personalSitmah';
 import { formatearNombrePorApellido } from '../utils/formatoNombre';
@@ -51,6 +53,43 @@ const formatearAreaCorta = (txt) => {
 };
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+// Chips rápidos solo para equipos portátiles o mobiliario con chapa donde los accesorios sueltos suelen extraviarse
+const obtenerChipsAccesorios = ({ tipoInventario, tipoEquipo, bien, descripcion } = {}) => {
+  const tipoInv = String(tipoInventario || '').toLowerCase();
+  const tipo = String(tipoEquipo || '').toLowerCase();
+  const texto = `${tipo} ${bien || ''} ${descripcion || ''}`.toLowerCase();
+
+  if (tipo === 'laptop' || /\blaptop\b|\bport[aá]til\b/.test(texto)) {
+    return ['Cargador original', 'Mochila / Maletín', 'Mouse'];
+  }
+  if (tipo === 'tableta' || /\btableta?\b|\bipad\b/.test(texto)) {
+    return ['Cargador original', 'Funda protectora', 'Lápiz óptico (Stylus)'];
+  }
+  if (tipo === 'celular' || /\bcelular\b|\bsmartphone\b/.test(texto)) {
+    return ['Cargador original', 'Cable USB', 'Funda'];
+  }
+  if (tipo === 'radio' || /\bradio\b/.test(texto)) {
+    return ['Base / Cargador', 'Batería', 'Clip'];
+  }
+  if (
+    tipoInv === 'mobiliario' &&
+    /(archivero|escritorio|credenza|gaveta|locker|cajonera|gabinete)/.test(texto)
+  ) {
+    return ['Juego de llaves'];
+  }
+  return [];
+};
+
+const agregarChipATexto = (textoActual, acc) => {
+  const curr = (textoActual || '').trim();
+  if (curr.toLowerCase().includes(acc.toLowerCase())) return textoActual;
+  const seccion = 'Accesorios incluidos:';
+  if (curr.toLowerCase().includes('accesorios')) {
+    return `${curr}\n• ${acc}`;
+  }
+  return `${curr}${curr ? '\n\n' : ''}${seccion}\n• ${acc}`;
+};
 
 function SelectorEquipoResguardo({ items, selectedId, tipoOpcion, onSelect, onClear }) {
   const [abierto, setAbierto] = useState(false);
@@ -490,6 +529,17 @@ function Resguardos() {
   const resguardoSubirRef = useRef(null);
 
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [resguardoEditando, setResguardoEditando] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [formEditar, setFormEditar] = useState({
+    nombreResguardante: '',
+    cargo: '',
+    direccion: '',
+    fechaPrestamo: '',
+    descripcionPdf: '',
+    numeroSeriePdf: '',
+    observaciones: ''
+  });
 
   const [form, setForm] = useState({
     tipoOpcion: 'mobiliario',
@@ -736,6 +786,10 @@ function Resguardos() {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' || e.keyCode === 27) {
         if (document.querySelector('.swal2-container')) return;
+        if (resguardoEditando) {
+          setResguardoEditando(null);
+          return;
+        }
         if (modalAbierto) {
           setModalAbierto(false);
           return;
@@ -756,7 +810,87 @@ function Resguardos() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalAbierto, modalSubirPersona, modalPdfPersona, personaExpedienteClave]);
+  }, [resguardoEditando, modalAbierto, modalSubirPersona, modalPdfPersona, personaExpedienteClave]);
+
+  const formatearFechaInput = (fecha) => {
+    if (!fecha) return '';
+    const d = new Date(fecha);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const abrirEditarResguardo = (r) => {
+    if (!r) return;
+    setFormEditar({
+      nombreResguardante: r.nombreResguardante || '',
+      cargo: r.cargo || '',
+      direccion: r.direccion || r.area || '',
+      fechaPrestamo: formatearFechaInput(r.fechaPrestamo || r.createdAt),
+      descripcionPdf: r.descripcionPdf || '',
+      numeroSeriePdf: r.numeroSeriePdf || r.equipoTecnologico?.numeroSerie || r.mobiliario?.numeroSerie || '',
+      observaciones: r.observaciones || ''
+    });
+    setResguardoEditando(r);
+  };
+
+  const handleGuardarEdicion = async (e, abrirWordAlGuardar = false) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!resguardoEditando || !user?.token) return;
+    if (!formEditar.nombreResguardante.trim()) {
+      return Swal.fire('Dato requerido', 'El nombre del resguardante no puede quedar vacío.', 'warning');
+    }
+
+    setGuardandoEdicion(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/resguardos/${resguardoEditando.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${user.token}`
+        },
+        body: JSON.stringify({
+          nombreResguardante: formEditar.nombreResguardante.trim(),
+          cargo: formEditar.cargo,
+          direccion: formEditar.direccion,
+          area: formEditar.direccion,
+          fechaPrestamo: formEditar.fechaPrestamo || undefined,
+          descripcionPdf: formEditar.descripcionPdf,
+          numeroSeriePdf: formEditar.numeroSeriePdf,
+          observaciones: formEditar.observaciones
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.message || 'No se pudo actualizar el resguardo');
+      }
+
+      const actualizado = data.data;
+      setResguardos(prev => prev.map(item => (item.id === actualizado.id ? actualizado : item)));
+      setResguardoEditando(null);
+      cargarResguardos();
+
+      if (abrirWordAlGuardar) {
+        exportarDocx(actualizado);
+      } else {
+        Swal.fire({
+          icon: 'success',
+          title: 'Resguardo actualizado',
+          text: actualizado.archivoFirmado
+            ? 'Los cambios se guardaron. Recuerda generar el Word actualizado y reemplazar el PDF firmado si corresponde.'
+            : 'Los datos del resguardo se actualizaron correctamente.',
+          timer: 2600,
+          showConfirmButton: false
+        });
+      }
+    } catch (err) {
+      Swal.fire('Error', err.message || 'Ocurrió un error al actualizar el resguardo', 'error');
+    } finally {
+      setGuardandoEdicion(false);
+    }
+  };
 
   const abrirNuevoResguardo = (personaPrefill = null, categoriaForzada = null) => {
     const cat = categoriaForzada || categoriaTab;
@@ -1199,9 +1333,14 @@ function Resguardos() {
     }
   };
 
-  const visualizarFirmado = async (r) => {
+  const visualizarFirmado = async (r, grupoOpcional = null) => {
     if (!r.archivoFirmado) return;
     const url = `${API_BASE_URL}/api/resguardos/${r.id}/firmado?token=${tokenUrl}&v=${r.fechaFirmado ? new Date(r.fechaFirmado).getTime() : 0}`;
+    const nombreLimpio = (r.nombreResguardante || 'firmado').replace(/\s+/g, '_');
+    const esCons = Boolean(grupoOpcional?.esConsolidado);
+    const tituloVisor = esCons
+      ? `Resguardo Consolidado (${grupoOpcional.resguardos.length} bienes) — ${formatearNombrePorApellido(r.nombreResguardante || '')}`
+      : `Resguardo Firmado — ${formatearNombrePorApellido(r.nombreResguardante || '') || `#${String(r.id || 0).padStart(4, '0')}`}`;
 
     try {
       const res = await fetch(url, {
@@ -1209,13 +1348,28 @@ function Resguardos() {
       });
       if (!res.ok) throw new Error('Error al obtener el archivo');
       const blob = await res.blob();
-      const pdfBlob = new Blob([blob], { type: 'application/pdf' });
-      const blobUrl = window.URL.createObjectURL(pdfBlob);
-      window.open(blobUrl, '_blank');
-      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 15000);
+      abrirVistaPreviaPdfBlob(
+        blob,
+        `Resguardo_Firmado_${nombreLimpio}.pdf`,
+        tituloVisor,
+        {
+          onEliminar: () => (grupoOpcional ? eliminarFirmadoGrupo(grupoOpcional) : eliminarFirmado(r))
+        }
+      );
     } catch (e) {
       window.open(url, '_blank');
     }
+  };
+
+  // Al hacer clic en el icono PDF de una persona: si tiene 1 solo PDF (individual o consolidado),
+  // abre directamente la vista previa sin mostrar el modal intermedio; solo abre lista si tiene 2+ PDFs distintos.
+  const abrirPdfDePersona = (persona) => {
+    const grupos = agruparPdfsFirmados(persona?.activos || []);
+    if (grupos.length === 1) {
+      visualizarFirmado(grupos[0].representante, grupos[0]);
+      return;
+    }
+    setModalPdfPersona(persona);
   };
 
   const descargarFirmado = async (r) => {
@@ -1714,8 +1868,8 @@ function Resguardos() {
                         {p.firmados > 0 && (
                           <button
                             type="button"
-                            onClick={() => setModalPdfPersona(p)}
-                            title="Visualizar o descargar resguardo firmado (PDF)"
+                            onClick={() => abrirPdfDePersona(p)}
+                            title="Ver o descargar resguardo firmado (PDF)"
                             style={{
                               backgroundColor: '#fee2e2',
                               border: 'none',
@@ -1995,6 +2149,14 @@ function Resguardos() {
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => abrirEditarResguardo(r)}
+                                  title="Editar resguardo"
+                                  style={{ backgroundColor: '#fef9c3', border: '1px solid #fde68a', color: '#a16207', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
+                                >
+                                  <FaEdit size={15} />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => elegirArchivoFirmado(r.id)}
                                   disabled={subiendoId === r.id}
                                   title={r.archivoFirmado ? 'Reemplazar PDF firmado' : 'Subir PDF firmado'}
@@ -2007,15 +2169,7 @@ function Resguardos() {
                                     <button
                                       type="button"
                                       onClick={() => visualizarFirmado(r)}
-                                      title="Ver PDF firmado"
-                                      style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
-                                    >
-                                      <FaEye size={15} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => descargarFirmado(r)}
-                                      title="Descargar PDF firmado"
+                                      title="Vista previa del PDF firmado"
                                       style={{ backgroundColor: '#fee2e2', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '0.48rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }}
                                     >
                                       <FaFilePdf size={15} />
@@ -2081,6 +2235,239 @@ function Resguardos() {
                 Cerrar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Editar Resguardo */}
+      {resguardoEditando && (
+        <div
+          onClick={() => !guardandoEdicion && setResguardoEditando(null)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2150, padding: '1.25rem' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '14px', width: '94%', maxWidth: '780px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 35px -8px rgba(0,0,0,0.28)', border: '1px solid #e2e8f0' }}
+          >
+            <div style={{ padding: '1.15rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: 0, color: '#691B31', fontSize: '1.18rem', fontWeight: '800' }}>
+                  Editar Resguardo #{String(resguardoEditando.id || 0).padStart(4, '0')}
+                </h2>
+                <div style={{ marginTop: '0.2rem', fontSize: '0.84rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {getNombreItem(resguardoEditando)}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={guardandoEdicion}
+                onClick={() => setResguardoEditando(null)}
+                style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'white', border: '1px solid #cbd5e1', fontSize: '1.25rem', color: '#64748b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={(e) => handleGuardarEdicion(e, false)} style={{ padding: '1.4rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+              {resguardoEditando.archivoFirmado && (
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.85rem 1rem', borderRadius: '10px', backgroundColor: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.84rem', lineHeight: '1.45' }}>
+                  <FaExclamationTriangle size={16} style={{ flexShrink: 0, marginTop: '2px', color: '#d97706' }} />
+                  <div>
+                    <strong>Este resguardo ya cuenta con un PDF firmado.</strong> Puedes editar los datos sin problema; recuerda generar el Word actualizado y reemplazar el PDF firmado si cambiaste información oficial.
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.95rem' }}>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Nombre del Resguardante <span style={{ color: '#EF4444' }}>*</span>
+                  </label>
+                  <PersonalAutocomplete
+                    value={formEditar.nombreResguardante}
+                    onChange={val => setFormEditar(prev => ({ ...prev, nombreResguardante: val }))}
+                    onSelect={emp => {
+                      setFormEditar(prev => ({
+                        ...prev,
+                        nombreResguardante: emp.nombre,
+                        cargo: emp.cargo || prev.cargo,
+                        direccion: emp.direccion || prev.direccion
+                      }));
+                    }}
+                    placeholder="-- Seleccionar Resguardante --"
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Cargo
+                  </label>
+                  <select
+                    className="premium-select"
+                    value={formEditar.cargo}
+                    onChange={e => setFormEditar(prev => ({ ...prev, cargo: e.target.value }))}
+                    style={{ border: '1.5px solid #D1D5DB', width: '100%' }}
+                  >
+                    <option value="">-- Seleccionar Cargo --</option>
+                    {formEditar.cargo && !CARGOS_NORMALIZADOS.includes(formEditar.cargo) && (
+                      <option value={formEditar.cargo}>{formEditar.cargo}</option>
+                    )}
+                    {CARGOS_NORMALIZADOS.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Dirección / Área
+                  </label>
+                  <select
+                    className="premium-select"
+                    value={formEditar.direccion}
+                    onChange={e => setFormEditar(prev => ({ ...prev, direccion: e.target.value }))}
+                    style={{ border: '1.5px solid #D1D5DB', width: '100%' }}
+                  >
+                    <option value="">-- Seleccionar Dirección --</option>
+                    {formEditar.direccion && !DIRECCIONES_SITMAH.includes(formEditar.direccion) && (
+                      <option value={formEditar.direccion}>{formEditar.direccion}</option>
+                    )}
+                    {DIRECCIONES_SITMAH.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Fecha de asignación
+                  </label>
+                  <input
+                    type="date"
+                    className="premium-input"
+                    value={formEditar.fechaPrestamo}
+                    onChange={e => setFormEditar(prev => ({ ...prev, fechaPrestamo: e.target.value }))}
+                    style={{ border: '1.5px solid #D1D5DB', width: '100%', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.85rem' }}>
+                    Número de Serie
+                  </label>
+                  <input
+                    type="text"
+                    className="premium-input"
+                    value={formEditar.numeroSeriePdf}
+                    onChange={e => setFormEditar(prev => ({ ...prev, numeroSeriePdf: e.target.value }))}
+                    style={{ border: '1.5px solid #D1D5DB', width: '100%', boxSizing: 'border-box' }}
+                    placeholder="S/S"
+                  />
+                </div>
+              </div>
+
+              <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                <h3 style={{ margin: 0, color: '#334155', fontSize: '0.9rem', fontWeight: '700' }}>
+                  Contenido para el Documento Word
+                </h3>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#374151', fontSize: '0.84rem' }}>
+                    Descripción (Detalle del Bien)
+                  </label>
+                  <textarea
+                    className="premium-textarea"
+                    value={formEditar.descripcionPdf}
+                    onChange={e => setFormEditar(prev => ({ ...prev, descripcionPdf: e.target.value }))}
+                    style={{ border: '1.5px solid #D1D5DB', minHeight: '118px', resize: 'vertical', width: '100%', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                {(() => {
+                  const chipsEditar = obtenerChipsAccesorios({
+                    tipoInventario: resguardoEditando.tipoInventario,
+                    tipoEquipo: resguardoEditando.equipoTecnologico?.tipo,
+                    bien: resguardoEditando.mobiliario?.bien,
+                    descripcion: formEditar.descripcionPdf
+                  });
+                  return (
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '0.4rem', fontWeight: '600', color: '#374151', fontSize: '0.84rem' }}>
+                        {chipsEditar.length > 0 ? 'Accesorios incluidos y observaciones (opcional)' : 'Observaciones (opcional)'}
+                      </label>
+                      {chipsEditar.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.38rem', marginBottom: '0.5rem' }}>
+                          {chipsEditar.map(acc => {
+                            const yaAgregado = (formEditar.observaciones || '').toLowerCase().includes(acc.toLowerCase());
+                            return (
+                              <button
+                                key={acc}
+                                type="button"
+                                onClick={() => {
+                                  setFormEditar(prev => ({
+                                    ...prev,
+                                    observaciones: agregarChipATexto(prev.observaciones, acc)
+                                  }));
+                                }}
+                                style={{
+                                  padding: '0.26rem 0.65rem',
+                                  fontSize: '0.76rem',
+                                  fontWeight: '600',
+                                  borderRadius: '6px',
+                                  border: yaAgregado ? '1px solid #86efac' : '1px solid #cbd5e1',
+                                  backgroundColor: yaAgregado ? '#f0fdf4' : 'white',
+                                  color: yaAgregado ? '#166534' : '#334155',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {yaAgregado ? '✓' : '+'} {acc}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <textarea
+                        className="premium-textarea"
+                        value={formEditar.observaciones}
+                        onChange={e => setFormEditar(prev => ({ ...prev, observaciones: e.target.value }))}
+                        style={{ border: '1.5px solid #D1D5DB', minHeight: '78px', resize: 'vertical', width: '100%', boxSizing: 'border-box' }}
+                        placeholder={
+                          chipsEditar.length > 0
+                            ? 'Opcional. Agrega accesorios o notas relevantes para el resguardo...'
+                            : 'Opcional. Alguna nota extraordinaria sobre el bien...'
+                        }
+                      />
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.7rem', flexWrap: 'wrap', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
+                <button
+                  type="button"
+                  disabled={guardandoEdicion}
+                  onClick={() => setResguardoEditando(null)}
+                  style={{ padding: '0.58rem 1.15rem', backgroundColor: 'white', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '0.88rem' }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoEdicion}
+                  style={{ padding: '0.58rem 1.3rem', backgroundColor: '#691B31', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: guardandoEdicion ? 'wait' : 'pointer', fontSize: '0.88rem' }}
+                >
+                  {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+                <button
+                  type="button"
+                  disabled={guardandoEdicion}
+                  onClick={() => handleGuardarEdicion(null, true)}
+                  style={{ padding: '0.58rem 1.25rem', backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: guardandoEdicion ? 'wait' : 'pointer', fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+                >
+                  <FaFileWord size={14} /> Guardar y ver Word
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2215,52 +2602,52 @@ function Resguardos() {
                   <textarea className="premium-textarea" value={form.descripcionPdf} onChange={e => setForm({ ...form, descripcionPdf: e.target.value })} style={{ border: '1.5px solid #D1D5DB', minHeight: '80px', resize: 'vertical' }} />
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.82rem' }}>
-                    + Agregar accesorios / equipamiento incluido rápidamente:
-                  </label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                    {[
-                      'Cargador original',
-                      'Cable de corriente',
-                      'Cable HDMI',
-                      'Lápiz óptico / Stylus',
-                      'Funda protectora',
-                      'Mochila / Maletín',
-                      'Mouse y Teclado',
-                      'Adaptador de corriente',
-                      'Batería adicional'
-                    ].map(acc => (
-                      <button
-                        key={acc}
-                        type="button"
-                        onClick={() => {
-                          setForm(prev => {
-                            const curr = prev.descripcionPdf || '';
-                            const seccion = 'Accesorios y equipamiento incluido:';
-                            if (curr.includes(seccion)) {
-                              return { ...prev, descripcionPdf: `${curr}\n• ${acc}` };
-                            } else {
-                              return { ...prev, descripcionPdf: `${curr}${curr ? '\n\n' : ''}${seccion}\n• ${acc}` };
-                            }
-                          });
-                        }}
-                        style={{
-                          padding: '0.3rem 0.65rem',
-                          fontSize: '0.78rem',
-                          fontWeight: '600',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          backgroundColor: 'white',
-                          color: '#334155',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        + {acc}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {(() => {
+                  const itemSel = itemsDisponibles.find(i => String(i.id) === String(form.itemId));
+                  const chipsNuevo = obtenerChipsAccesorios({
+                    tipoInventario: form.tipoInventario,
+                    tipoEquipo: itemSel?.tipo,
+                    bien: itemSel?.bien,
+                    descripcion: form.descripcionPdf
+                  });
+                  if (chipsNuevo.length === 0) return null;
+                  return (
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '0.35rem', fontWeight: '600', color: '#475569', fontSize: '0.82rem' }}>
+                        Accesorios rápidos para este equipo:
+                      </label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                        {chipsNuevo.map(acc => {
+                          const yaAgregado = (form.observaciones || '').toLowerCase().includes(acc.toLowerCase());
+                          return (
+                            <button
+                              key={acc}
+                              type="button"
+                              onClick={() => {
+                                setForm(prev => ({
+                                  ...prev,
+                                  observaciones: agregarChipATexto(prev.observaciones, acc)
+                                }));
+                              }}
+                              style={{
+                                padding: '0.26rem 0.65rem',
+                                fontSize: '0.76rem',
+                                fontWeight: '600',
+                                borderRadius: '6px',
+                                border: yaAgregado ? '1px solid #86efac' : '1px solid #cbd5e1',
+                                backgroundColor: yaAgregado ? '#f0fdf4' : 'white',
+                                color: yaAgregado ? '#166534' : '#334155',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {yaAgregado ? '✓' : '+'} {acc}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
                   <div>
@@ -2485,7 +2872,7 @@ function Resguardos() {
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
                         <button
                           type="button"
-                          onClick={() => visualizarFirmado(grupo.representante)}
+                          onClick={() => visualizarFirmado(grupo.representante, grupo)}
                           title="Visualizar PDF"
                           style={{ backgroundColor: '#ede9fe', border: 'none', color: '#6d28d9', cursor: 'pointer', padding: '0.46rem 0.72rem', borderRadius: '7px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: '600', outline: 'none' }}
                         >

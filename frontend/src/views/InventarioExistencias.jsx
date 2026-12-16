@@ -6,6 +6,7 @@ import autoTable from 'jspdf-autotable';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { mostrarAlertaError, verificarConexion } from '../utils/conexionUtils';
+import { abrirVistaPreviaPdf } from '../utils/visorPdf';
 import {
   FaBoxes, FaPlus, FaEdit, FaEye, FaTimes, FaSearch, FaCogs, FaWrench, FaTools, FaHdd, FaChevronRight,
   FaCheckCircle, FaExclamationTriangle, FaMapMarkerAlt, FaFilter, FaArrowLeft, FaRedoAlt,
@@ -1294,15 +1295,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
 
       const sufijo = tipo === 'buen_estado' || tipo === 'Stock' ? 'Buen_Estado' : tipo === 'por_reparar' || tipo === 'Mantenimiento' ? 'Por_Reparar' : tipo === 'danado' || tipo === 'Baja' ? 'Danados' : 'Existencias';
       const nombreArchivo = `Reporte_SITRAC-H_${sufijo}_${new Date().toISOString().slice(0, 10)}.pdf`;
-      doc.save(nombreArchivo);
-
-      Swal.fire({
-        title: '¡PDF Generado!',
-        text: `Se ha descargado "${nombreArchivo}" exitosamente.`,
-        icon: 'success',
-        timer: 2000,
-        showConfirmButton: false
-      });
+      abrirVistaPreviaPdf(doc, nombreArchivo, 'Reporte de Existencias SITRAC-H');
     } catch (err) {
       console.error('Error al exportar PDF:', err);
       Swal.fire('Error', 'No se pudo generar el documento PDF.', 'error');

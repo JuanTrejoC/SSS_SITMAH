@@ -8,6 +8,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
 import VisorFotoModal from '../components/VisorFotoModal'
+import PaginacionTabla from '../components/PaginacionTabla'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoSemaforoPDF } from '../utils/reporteEjecutivoPdf'
@@ -40,6 +41,8 @@ export default function DashboardSemaforos() {
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [porPagina, setPorPagina] = useState(25)
 
   const [inventario, setInventario] = useState([])
   const [mostrarInventario, setMostrarInventario] = useState(false)
@@ -210,7 +213,7 @@ export default function DashboardSemaforos() {
     if (!user?.token) return
     setCargando(true)
     try {
-      let url = `${API_BASE_URL}/api/admin/reportes/semaforo?limit=100`
+      let url = `${API_BASE_URL}/api/admin/reportes/semaforo?limit=5000`
       if (tipoFiltroFecha === 'dia' && diaFiltro) {
         url += `&dia=${diaFiltro}`
       } else if (tipoFiltroFecha === 'semana' && semanaFiltro) {
@@ -544,6 +547,16 @@ export default function DashboardSemaforos() {
 
     return coincideBusqueda && coincideEstado
   })
+
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, estadoFiltro, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, porPagina])
+
+  const reportesPaginados = useMemo(() => {
+    if (porPagina === 0) return reportesFiltrados
+    const inicio = (paginaActual - 1) * porPagina
+    return reportesFiltrados.slice(inicio, inicio + porPagina)
+  }, [reportesFiltrados, paginaActual, porPagina])
 
   const obtenerNombreEstado = (estado) => {
     switch (estado) {
@@ -978,7 +991,7 @@ export default function DashboardSemaforos() {
                     </td>
                   </tr>
                 ) : (
-                  reportesFiltrados.map(r => {
+                  reportesPaginados.map(r => {
                     return (
                       <tr
                         key={r.id}
@@ -1088,6 +1101,17 @@ export default function DashboardSemaforos() {
               </tbody>
             </table>
           </div>
+          {!cargando && (
+            <PaginacionTabla
+              totalItems={reportesFiltrados.length}
+              paginaActual={paginaActual}
+              porPagina={porPagina}
+              onCambiarPagina={setPaginaActual}
+              onCambiarPorPagina={setPorPagina}
+              colorAcento="#BC955B"
+              etiquetaItem="reportes"
+            />
+          )}
         </div>
 
         {/* MODAL DE DETALLES DE SEMÁFOROS */}

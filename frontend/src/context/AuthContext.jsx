@@ -9,7 +9,13 @@ const defaultAuthValue = {
   cargando: true,
   loginAdmin: async () => ({ ok: false, error: 'No se pudo conectar con el servidor' }),
   logout: () => {},
-  renovarSesion: async () => {}
+  renovarSesion: async () => {},
+  actualizarUsuario: () => {}
+}
+
+export const obtenerUrlFotoPerfil = (fotoPerfil, token) => {
+  if (!fotoPerfil || !token) return null
+  return `${API_BASE_URL}/api/auth/perfil/foto/${encodeURIComponent(fotoPerfil)}?token=${encodeURIComponent(token)}`
 }
 
 export const AuthContext = createContext(defaultAuthValue)
@@ -124,6 +130,49 @@ export const AuthProvider = ({ children }) => {
       setCargando(false)
     }
   }, [])
+
+  const actualizarUsuario = (parcial = {}) => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const rolNormalizado = parcial.rol
+        ? ((parcial.rol === 'admin' || parcial.rol === 'administrador') ? 'administrador' : parcial.rol)
+        : prev.rol
+      const actualizado = {
+        ...prev,
+        ...parcial,
+        rol: rolNormalizado
+      }
+      try {
+        localStorage.setItem('sesion_sitmah', JSON.stringify(actualizado))
+      } catch (e) {
+        console.warn('Error al actualizar sesión local:', e)
+      }
+      return actualizado
+    })
+  }
+
+  // Sincronizar datos actuales del perfil (incluyendo fotoPerfil) una vez al iniciar sesión restaurada
+  useEffect(() => {
+    if (!user?.token || user?.fotoPerfil !== undefined) return
+    let cancelado = false
+    fetch(`${API_BASE_URL}/api/auth/perfil`, {
+      headers: { Authorization: `Bearer ${user.token}` }
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelado && json?.ok && json.data) {
+          actualizarUsuario({
+            nombre: json.data.nombre,
+            email: json.data.email,
+            username: json.data.username,
+            fotoPerfil: json.data.fotoPerfil || null,
+            createdAt: json.data.createdAt || null
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { cancelado = true }
+  }, [user?.token, user?.fotoPerfil])
 
   // Renovación silenciosa del token en segundo plano mientras el usuario está activo
   const renovarSesion = async () => {
@@ -247,6 +296,8 @@ export const AuthProvider = ({ children }) => {
           username: usuarioData.username,
           email: usuarioData.email,
           rol: rolNormalizado,
+          fotoPerfil: usuarioData.fotoPerfil || null,
+          createdAt: usuarioData.createdAt || null,
           token: token
         }
 
@@ -264,7 +315,7 @@ export const AuthProvider = ({ children }) => {
   }
 
   return (
-    <AuthContext.Provider value={{ user, cargando, loginAdmin, logout, renovarSesion }}>
+    <AuthContext.Provider value={{ user, cargando, loginAdmin, logout, renovarSesion, actualizarUsuario }}>
       {children}
     </AuthContext.Provider>
   )

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import logoSitrachSrc from '../assets/logoSSS.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
+import { abrirVistaPreviaPdf } from './visorPdf'
 
 const VINO = [105, 27, 49]
 const DORADO = [188, 149, 91]
@@ -1342,5 +1343,9 @@ export const generarReporteGeneralSemaforosPDF = async ({
   agregarPiesDePagina(doc)
 
   const fechaArchivo = new Date().toISOString().slice(0, 10)
-  doc.save(`Reporte_General_Semaforos_SITRAC-H_${fechaArchivo}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_General_Semaforos_SITRAC-H_${fechaArchivo}.pdf`,
+    'Reporte General de Semáforos SITRAC-H'
+  )
 }

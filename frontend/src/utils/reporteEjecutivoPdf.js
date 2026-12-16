@@ -6,6 +6,7 @@ import logoSitrachSrc from '../assets/logoSSS_hd.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { obtenerRangoSemanaTexto } from './dateUtils'
 import { formatearNombrePorApellido } from './formatoNombre'
+import { abrirVistaPreviaPdf } from './visorPdf'
 
 /**
  * Carga una imagen a Base64 o HTMLImageElement para jsPDF
@@ -866,7 +867,11 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Tecnologico_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Tecnologico_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Tecnológicos'
+  )
 }
 
 /**
@@ -1037,7 +1042,11 @@ export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Semaforos_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Semaforos_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Semáforos'
+  )
 }
 
 /**
@@ -1191,7 +1200,11 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Infraestructura_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Infraestructura_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Infraestructura'
+  )
 }
 
 /**
@@ -1354,7 +1367,11 @@ export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOfici
   })
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Semanal_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Semanal_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo Semanal'
+  )
 }
 
 /**
@@ -2137,5 +2154,9 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
 
   agregarPiesDePagina(doc)
   const periodoSlug = periodoTexto.replace(/[\s\(\),/:]+/g, '_')
-  doc.save(`Estadisticas_SITRAC-H_${slugModulo[modulo] || 'General'}_${periodoSlug}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Estadisticas_SITRAC-H_${slugModulo[modulo] || 'General'}_${periodoSlug}.pdf`,
+    tituloPorModulo[modulo] || 'Reporte de Estadísticas'
+  )
 }

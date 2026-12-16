@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEstadisticasPDF } from '../utils/reporteEjecutivoPdf'
+import { generarReporteVisualEstadisticasPDF } from '../utils/reporteVisualPdf'
 import { formatearNombrePorApellido } from '../utils/formatoNombre'
 import Swal from 'sweetalert2'
 import {
@@ -21,6 +22,7 @@ import {
   Calendar,
   CheckCircle2,
   FileDown,
+  Presentation,
   Users
 } from 'lucide-react'
 
@@ -574,6 +576,7 @@ export default function Estadisticas() {
   const [busqueda, setBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
   const [generandoPdf, setGenerandoPdf] = useState(false)
+  const [generandoPdfVisual, setGenerandoPdfVisual] = useState(false)
   const [stats, setStats] = useState(null)
   const tablaDetalleRef = useRef(null)
 
@@ -634,6 +637,33 @@ export default function Estadisticas() {
       Swal.fire('Error', 'No se pudo generar el reporte PDF: ' + err.message, 'error')
     } finally {
       setGenerandoPdf(false)
+    }
+  }
+
+  const handleDescargarPDFVisual = async () => {
+    if (!stats || generandoPdfVisual) return
+    try {
+      setGenerandoPdfVisual(true)
+      Swal.fire({
+        title: 'Generando Reporte Visual',
+        text: 'Compilando gráficas, velocímetro y ubicaciones en formato horizontal...',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      })
+      await generarReporteVisualEstadisticasPDF(stats, {
+        modulo: moduloFiltro,
+        tipoFiltro: filtroTiempo,
+        diaFiltro,
+        semanaFiltro,
+        mesFiltro,
+        anioFiltro
+      })
+      Swal.close()
+    } catch (err) {
+      console.error('Error al generar Reporte Visual PDF:', err)
+      Swal.fire('Error', 'No se pudo generar el Reporte Visual PDF: ' + err.message, 'error')
+    } finally {
+      setGenerandoPdfVisual(false)
     }
   }
 
@@ -923,6 +953,29 @@ export default function Estadisticas() {
             >
               <FileDown size={15} />
               {generandoPdf ? 'Generando...' : 'Descargar PDF'}
+            </button>
+
+            <button
+              onClick={handleDescargarPDFVisual}
+              disabled={cargando || generandoPdfVisual || !stats}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.48rem 0.95rem',
+                borderRadius: '8px',
+                border: `1.5px solid ${COLORS.guinda}`,
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                cursor: cargando || generandoPdfVisual ? 'wait' : 'pointer',
+                backgroundColor: '#FFFFFF',
+                color: COLORS.guinda,
+                opacity: cargando || generandoPdfVisual ? 0.65 : 1
+              }}
+              title="Descargar reporte visual horizontal (2 hojas con KPIs, Sankey, velocímetro, módulos, áreas y cruceros)"
+            >
+              <Presentation size={15} />
+              {generandoPdfVisual ? 'Generando...' : 'Reporte Visual'}
             </button>
           </div>
         </div>

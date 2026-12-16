@@ -40,6 +40,7 @@ model Usuario {
   passwordHash String    @map("password_hash") @db.VarChar(255)
   nombre       String    @db.VarChar(100)
   rol          Rol       @default(admin)
+  fotoPerfil   String?   @map("foto_perfil") @db.VarChar(255)
   createdAt    DateTime  @default(now()) @map("created_at")
 
   reportesOficinaAtendidos  ReporteOficina[]  @relation("AtendidoOficina")

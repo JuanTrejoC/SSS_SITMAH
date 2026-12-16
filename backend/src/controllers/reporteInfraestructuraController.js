@@ -173,9 +173,9 @@ async function resumen(req, res) {
 
 async function listar(req, res) {
   const { page, limit, skip } = parsePagination(req.query);
-  const { keyword, where } = buildReporteFilters(req.query);
+  const { keyword, where, sinFirma } = buildReporteFilters(req.query);
   const whereFinal = {
-    ...applyKeywordOficina(where, keyword),
+    ...applyKeywordOficina(where, keyword, sinFirma),
     ...filtroSoloInfra
   };
   const ordenParam = req.query.orden === 'asc' ? 'asc' : 'desc';
@@ -308,9 +308,9 @@ async function eliminar(req, res) {
 }
 
 async function exportar(req, res) {
-  const { keyword, where } = buildReporteFilters(req.query);
+  const { keyword, where, sinFirma } = buildReporteFilters(req.query);
   const whereFinal = {
-    ...applyKeywordOficina(where, keyword),
+    ...applyKeywordOficina(where, keyword, sinFirma),
     ...filtroSoloInfra
   };
   const incluirImagenes = req.query.incluirImagenes === 'true';

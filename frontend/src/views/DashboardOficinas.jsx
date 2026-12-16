@@ -10,6 +10,7 @@ import AtencionReporte from '../components/AtencionReporte'
 import ModalAsignacionEquipo from '../components/ModalAsignacionEquipo'
 import ModalReemplazoEquipo from '../components/ModalReemplazoEquipo'
 import VisorFotoModal from '../components/VisorFotoModal'
+import PaginacionTabla from '../components/PaginacionTabla'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
@@ -47,6 +48,8 @@ export default function DashboardOficinas() {
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const [modalAsignacionAbierto, setModalAsignacionAbierto] = useState(false)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [porPagina, setPorPagina] = useState(25)
 
 
 
@@ -242,7 +245,7 @@ export default function DashboardOficinas() {
     if (!user?.token) return
     setCargando(true)
     try {
-      let url = `${API_BASE_URL}/api/admin/reportes/oficina?limit=100`
+      let url = `${API_BASE_URL}/api/admin/reportes/oficina?limit=5000`
       if (tipoFiltroFecha === 'dia' && diaFiltro) {
         url += `&dia=${diaFiltro}`
       } else if (tipoFiltroFecha === 'semana' && semanaFiltro) {
@@ -534,6 +537,7 @@ export default function DashboardOficinas() {
       if (estadoFiltro !== 'Todos') {
         const mapEstado = { 'Pendiente': 'abierto', 'En Proceso': 'en_proceso', 'Resuelto': 'resuelto', 'Sin Firma': 'resuelto' }
         if (mapEstado[estadoFiltro]) url += `estado=${mapEstado[estadoFiltro]}&`
+        if (estadoFiltro === 'Sin Firma') url += `sinFirma=true&`
       }
       if (prioridadFiltro !== 'Todas') url += `prioridad=${prioridadFiltro.toLowerCase()}&`
       if (busqueda) url += `keyword=${encodeURIComponent(busqueda)}&`
@@ -601,6 +605,16 @@ export default function DashboardOficinas() {
 
     return coincideBusqueda && coincideEstado && coincidePrioridad
   })
+
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, estadoFiltro, prioridadFiltro, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, porPagina])
+
+  const reportesPaginados = useMemo(() => {
+    if (porPagina === 0) return reportesFiltrados
+    const inicio = (paginaActual - 1) * porPagina
+    return reportesFiltrados.slice(inicio, inicio + porPagina)
+  }, [reportesFiltrados, paginaActual, porPagina])
 
   // ✅ COLORES DE PRIORIDAD
   const obtenerEstiloPrioridad = (prioridad) => {
@@ -1042,7 +1056,7 @@ export default function DashboardOficinas() {
                     </td>
                   </tr>
                 ) : (
-                  reportesFiltrados.map(r => {
+                  reportesPaginados.map(r => {
                     const estiloPri = obtenerEstiloPrioridad(r.prioridad)
                     return (
                       <tr
@@ -1195,6 +1209,17 @@ export default function DashboardOficinas() {
               </tbody>
             </table>
           </div>
+          {!cargando && (
+            <PaginacionTabla
+              totalItems={reportesFiltrados.length}
+              paginaActual={paginaActual}
+              porPagina={porPagina}
+              onCambiarPagina={setPaginaActual}
+              onCambiarPorPagina={setPorPagina}
+              colorAcento="#691B31"
+              etiquetaItem="reportes"
+            />
+          )}
         </div>
 
         {/* MODAL DE DETALLES */}
