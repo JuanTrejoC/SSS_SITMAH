@@ -32,28 +32,24 @@ export const AuthProvider = ({ children }) => {
   // Sincronización global de escala de grises para TODOS los usuarios (controlada exclusivamente por el administrador)
   useEffect(() => {
     aplicarEscalaGrisesDOM(leerTemaCacheado())
+    let ultimaSyncTema = Date.now()
     sincronizarTemaGlobal()
 
-    const handleFocus = () => {
+    const sincronizarSiPasoTiempo = () => {
+      if (document.visibilityState !== 'visible') return
+      const ahora = Date.now()
+      if (ahora - ultimaSyncTema < 60000) return
+      ultimaSyncTema = ahora
       sincronizarTemaGlobal()
     }
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        sincronizarTemaGlobal()
-      }
-    }
 
-    window.addEventListener('focus', handleFocus)
-    document.addEventListener('visibilitychange', handleVisibility)
-    const intervalo = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        sincronizarTemaGlobal()
-      }
-    }, 20000)
+    window.addEventListener('focus', sincronizarSiPasoTiempo)
+    document.addEventListener('visibilitychange', sincronizarSiPasoTiempo)
+    const intervalo = setInterval(sincronizarSiPasoTiempo, 180000)
 
     return () => {
-      window.removeEventListener('focus', handleFocus)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', sincronizarSiPasoTiempo)
+      document.removeEventListener('visibilitychange', sincronizarSiPasoTiempo)
       clearInterval(intervalo)
     }
   }, [])

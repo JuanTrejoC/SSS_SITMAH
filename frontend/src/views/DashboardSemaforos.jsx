@@ -543,7 +543,7 @@ export default function DashboardSemaforos() {
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
       (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
-      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion))
 
     return coincideBusqueda && coincideEstado
   })

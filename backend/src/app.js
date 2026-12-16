@@ -1,6 +1,7 @@
 require('dotenv').config();
 
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const helmet = require('helmet');
 const errorHandler = require('./middleware/errorHandler');
@@ -25,6 +26,7 @@ app.use(helmet({
   xFrameOptions: false,
   contentSecurityPolicy: false
 }));
+app.use(compression({ threshold: 1024 }));
 const allowedOrigins = [
   'https://stm-solicitudes.tuzobus.gob.mx',
   'http://localhost:5173',

@@ -20,22 +20,24 @@ export default function Dashboard() {
       try {
         const headers = { 'Authorization': `Bearer ${user.token}` }
 
-        const resOficina = await fetch(`${API_BASE_URL}/api/admin/reportes/oficina/resumen`, { headers })
-        if (resOficina.ok) {
-          const json = await resOficina.json()
-          if (json.ok && json.data) {
-            setTotalOficinas(json.data.total || 0)
-            setPendientesOficinas(json.data.abiertos || 0)
-          }
+        const [resOficina, resSemaforo] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/admin/reportes/oficina/resumen`, { headers }),
+          fetch(`${API_BASE_URL}/api/admin/reportes/semaforo/resumen`, { headers })
+        ])
+
+        const [jsonOficina, jsonSemaforo] = await Promise.all([
+          resOficina.ok ? resOficina.json() : Promise.resolve(null),
+          resSemaforo.ok ? resSemaforo.json() : Promise.resolve(null)
+        ])
+
+        if (jsonOficina?.ok && jsonOficina.data) {
+          setTotalOficinas(jsonOficina.data.total || 0)
+          setPendientesOficinas(jsonOficina.data.abiertos || 0)
         }
 
-        const resSemaforo = await fetch(`${API_BASE_URL}/api/admin/reportes/semaforo/resumen`, { headers })
-        if (resSemaforo.ok) {
-          const json = await resSemaforo.json()
-          if (json.ok && json.data) {
-            setTotalSemaforos(json.data.total || 0)
-            setPendientesSemaforos(json.data.abiertos || 0)
-          }
+        if (jsonSemaforo?.ok && jsonSemaforo.data) {
+          setTotalSemaforos(jsonSemaforo.data.total || 0)
+          setPendientesSemaforos(jsonSemaforo.data.abiertos || 0)
         }
       } catch (err) {
         console.error('Error al cargar resúmenes del dashboard:', err)

@@ -45,6 +45,30 @@ const includeDetalle = {
   },
 };
 
+const selectListado = {
+  id: true,
+  folio: true,
+  jefeTurno: true,
+  origen: true,
+  estacionId: true,
+  cruceroId: true,
+  tipoFallaId: true,
+  descripcion: true,
+  horaDano: true,
+  prioridad: true,
+  estado: true,
+  atendidoPorId: true,
+  tecnicoAtendio: true,
+  diagnosticoSolucion: true,
+  fechaResolucion: true,
+  modificado: true,
+  vecesModificado: true,
+  modificadoAt: true,
+  createdAt: true,
+  updatedAt: true,
+  ...includeDetalle,
+};
+
 async function crear(req, res) {
   const parsed = crearSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
@@ -158,20 +182,36 @@ async function listar(req, res) {
   const whereFinal = applyKeywordSemaforo(where, keyword);
   const ordenParam = req.query.orden === 'asc' ? 'asc' : 'desc';
 
-  const [total, reportes] = await Promise.all([
+  const [total, reportes, conFirmaRows] = await Promise.all([
     prisma.reporteSemaforo.count({ where: whereFinal }),
     prisma.reporteSemaforo.findMany({
       where: whereFinal,
-      include: includeDetalle,
+      select: selectListado,
       skip,
       take: limit,
       orderBy: { id: ordenParam },
     }),
+    prisma.reporteSemaforo.findMany({
+      where: {
+        ...whereFinal,
+        AND: [
+          ...(whereFinal.AND || []),
+          { firmaSatisfaccion: { not: null } },
+          { NOT: { firmaSatisfaccion: '' } },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
 
+  const idsConFirma = new Set(conFirmaRows.map((r) => r.id));
+  const items = reportes.map((r) => ({
+    ...r,
+    tieneFirma: idsConFirma.has(r.id),
+  }));
+
   ok(res, {
-    items: reportes,
-    reportes,
+    items,
     total,
     page,
     limit,

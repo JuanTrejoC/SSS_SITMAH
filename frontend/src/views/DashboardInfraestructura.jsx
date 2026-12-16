@@ -531,7 +531,7 @@ export default function DashboardInfraestructura() {
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
       (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
-      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion))
 
     return coincideBusqueda && coincideEstado
   })
@@ -1093,7 +1093,7 @@ export default function DashboardInfraestructura() {
                             <option value="en_proceso">En Proceso (Falta firma)</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
-                          {esResuelto && !rep.firmaSatisfaccion && (
+                          {esResuelto && !(rep.tieneFirma || rep.firmaSatisfaccion) && (
                             <div style={{ marginTop: '0.25rem' }}>
                               <button
                                 type="button"

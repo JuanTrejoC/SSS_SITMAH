@@ -410,17 +410,29 @@ async function ejecutarSincronizacionResguardos() {
   }
 }
 
-async function sincronizarResguardosPendientes() {
+let ultimaSyncResguardos = 0;
+const COOLDOWN_SYNC_RESGUARDOS_MS = 60 * 1000;
+
+async function sincronizarResguardosPendientes(forzar = false) {
+  const ahora = Date.now();
+  if (!forzar && ultimaSyncResguardos > 0 && ahora - ultimaSyncResguardos < COOLDOWN_SYNC_RESGUARDOS_MS) {
+    return;
+  }
   if (syncEnProgreso) return syncEnProgreso;
-  syncEnProgreso = ejecutarSincronizacionResguardos().finally(() => {
-    syncEnProgreso = null;
-  });
+  syncEnProgreso = ejecutarSincronizacionResguardos()
+    .then(() => {
+      ultimaSyncResguardos = Date.now();
+    })
+    .finally(() => {
+      syncEnProgreso = null;
+    });
   return syncEnProgreso;
 }
 
 async function listar(req, res) {
   try {
-    await sincronizarResguardosPendientes();
+    const forzar = req.query.forzarSync === '1' || req.query.forzarSync === 'true';
+    await sincronizarResguardosPendientes(forzar);
     const resguardos = await prisma.resguardo.findMany({
       orderBy: { createdAt: 'desc' },
       include: {

@@ -251,12 +251,25 @@ export default function NotificationCenter() {
     }
   };
 
-  // Carga inicial y sondeo periódico cada 25 segundos
+  // Carga inicial y sondeo periódico cada 45 segundos (solo con pestaña visible)
   useEffect(() => {
     if (!user?.token) return;
     cargarNotificaciones();
-    const interval = setInterval(cargarNotificaciones, 25000);
-    return () => clearInterval(interval);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        cargarNotificaciones();
+      }
+    };
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        cargarNotificaciones();
+      }
+    }, 45000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [user?.token]);
 
   // Cerrar al hacer clic fuera del componente

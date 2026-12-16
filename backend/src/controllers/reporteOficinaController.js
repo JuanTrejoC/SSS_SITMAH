@@ -50,6 +50,35 @@ const includeDetalle = {
   equiposAsignados: { include: { equipoNuevo: true, equipoViejo: true } },
 };
 
+// En el listado omitimos firmaSatisfaccion (LongText PNG en Base64) para reducir la respuesta de ~15 MB a ~80 KB;
+// la firma completa se carga al abrir el detalle individual (obtener).
+const selectListado = {
+  id: true,
+  folio: true,
+  solicitante: true,
+  areaId: true,
+  cargoId: true,
+  email: true,
+  telefono: true,
+  sedeId: true,
+  equipo: true,
+  numeroSerie: true,
+  categoriaId: true,
+  prioridad: true,
+  descripcion: true,
+  estado: true,
+  atendidoPorId: true,
+  tecnicoAtendio: true,
+  diagnosticoSolucion: true,
+  fechaResolucion: true,
+  modificado: true,
+  vecesModificado: true,
+  modificadoAt: true,
+  createdAt: true,
+  updatedAt: true,
+  ...includeDetalle,
+};
+
 async function crear(req, res) {
   const parsed = crearSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
@@ -166,20 +195,36 @@ async function listar(req, res) {
   };
   const ordenParam = req.query.orden === 'asc' ? 'asc' : 'desc';
 
-  const [total, reportes] = await Promise.all([
+  const [total, reportes, conFirmaRows] = await Promise.all([
     prisma.reporteOficina.count({ where: whereFinal }),
     prisma.reporteOficina.findMany({
       where: whereFinal,
-      include: includeDetalle,
+      select: selectListado,
       skip,
       take: limit,
       orderBy: { id: ordenParam },
     }),
+    prisma.reporteOficina.findMany({
+      where: {
+        ...whereFinal,
+        AND: [
+          ...(whereFinal.AND || []),
+          { firmaSatisfaccion: { not: null } },
+          { NOT: { firmaSatisfaccion: '' } },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
 
+  const idsConFirma = new Set(conFirmaRows.map((r) => r.id));
+  const items = reportes.map((r) => ({
+    ...r,
+    tieneFirma: idsConFirma.has(r.id),
+  }));
+
   ok(res, {
-    items: reportes,
-    reportes,
+    items,
     total,
     page,
     limit,

@@ -598,7 +598,7 @@ export default function DashboardOficinas() {
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
       (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
-      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion))
 
     const coincidePrioridad = prioridadFiltro === 'Todas' ||
       r.prioridad?.toLowerCase() === prioridadFiltro.toLowerCase()
@@ -1135,7 +1135,7 @@ export default function DashboardOficinas() {
                             <option value="en_proceso">En Proceso</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
-                          {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
+                          {r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion) && (
                             <div style={{ marginTop: '0.25rem' }}>
                               <button
                                 type="button"
