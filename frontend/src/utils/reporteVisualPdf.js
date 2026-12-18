@@ -90,8 +90,8 @@ function renderSankeyCanvasBase64(flujo, total) {
   if (!flujo || !total || total <= 0) return null
 
   const scale = 3
-  const W = 640
-  const H = 445
+  const W = 700
+  const H = 385
   const canvas = document.createElement('canvas')
   canvas.width = W * scale
   canvas.height = H * scale
@@ -103,10 +103,10 @@ function renderSankeyCanvasBase64(flujo, total) {
 
   const headerY = 22
   const topY = 48
-  const padBot = 24
-  const colX = [178, 332, 486]
-  const nodeW = 18
-  const gap = 18
+  const padBot = 20
+  const colX = [152, 354, 556]
+  const nodeW = 16
+  const gap = 16
 
   const paletaOrigen = ['#691B31', '#BC955B', '#4B5563', '#8C2D46', '#9A743B']
   const colColors = {
@@ -202,15 +202,13 @@ function renderSankeyCanvasBase64(flujo, total) {
   const c1 = layoutCol(flujo.prioridades || [], colX[1], false)
   const c2 = layoutCol(flujo.estados || [], colX[2], false)
 
-  ctx.font = 'bold 17.5px Arial, Helvetica, sans-serif'
+  ctx.font = 'bold 18px Arial, Helvetica, sans-serif'
   ctx.fillStyle = '#475569'
   ctx.textBaseline = 'middle'
-  ctx.textAlign = 'right'
-  ctx.fillText(flujo.etiquetaColumnaOrigen || 'Módulo', colX[0] + nodeW, headerY)
   ctx.textAlign = 'center'
+  ctx.fillText(flujo.etiquetaColumnaOrigen || 'Módulo', colX[0] + nodeW / 2, headerY)
   ctx.fillText('Prioridad', colX[1] + nodeW / 2, headerY)
-  ctx.textAlign = 'left'
-  ctx.fillText('Estatus', colX[2], headerY)
+  ctx.fillText('Estatus', colX[2] + nodeW / 2, headerY)
 
   const drawRibbons = (links, fromMap, toMap) => {
     (links || []).forEach(l => {
@@ -259,12 +257,12 @@ function renderSankeyCanvasBase64(flujo, total) {
     const midY = n.y + n.h / 2
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
-    ctx.font = 'bold 18px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 18.5px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#0F172A'
-    const labelIzq = truncarCanvas(n.shortLabel, colX[0] - 20)
+    const labelIzq = truncarCanvas(n.shortLabel, colX[0] - 18)
     ctx.fillText(labelIzq, n.x - 12, midY - 10.5)
 
-    ctx.font = '600 16.5px Arial, Helvetica, sans-serif'
+    ctx.font = '600 17px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#475569'
     const pct = Math.round((n.value / total) * 100)
     ctx.fillText(`${n.value} (${pct}%)`, n.x - 12, midY + 11.5)
@@ -277,9 +275,9 @@ function renderSankeyCanvasBase64(flujo, total) {
     ctx.fill()
 
     const pillText = `${n.label}: ${n.value}`
-    ctx.font = 'bold 16.5px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 17px Arial, Helvetica, sans-serif'
     const tw = ctx.measureText(pillText).width
-    const pw = Math.max(96, tw + 24)
+    const pw = Math.max(98, tw + 24)
     const ph = 32
     const px = n.x + nodeW / 2 - pw / 2
     const py = n.y + n.h / 2 - ph / 2
@@ -313,12 +311,12 @@ function renderSankeyCanvasBase64(flujo, total) {
     const midY = n.y + n.h / 2
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    ctx.font = 'bold 18px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 18.5px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#0F172A'
-    const labelDer = truncarCanvas(n.label, W - (n.x + nodeW + 18))
+    const labelDer = truncarCanvas(n.label, W - (n.x + nodeW + 16))
     ctx.fillText(labelDer, n.x + nodeW + 12, midY - 10.5)
 
-    ctx.font = '600 16.5px Arial, Helvetica, sans-serif'
+    ctx.font = '600 17px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#475569'
     const pct = Math.round((n.value / total) * 100)
     ctx.fillText(`${n.value} (${pct}%)`, n.x + nodeW + 12, midY + 11.5)
@@ -798,8 +796,8 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
 
   const sankeyImg = renderSankeyCanvasBase64(stats?.flujoSankey, totales.total)
   if (sankeyImg) {
-    const ratio = 640 / 445
-    const availW = sankeyCardW - 6
+    const ratio = 700 / 385
+    const availW = sankeyCardW - 4
     const availH = mainH - 21
     let iw = availW
     let ih = iw / ratio
@@ -951,7 +949,7 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
   doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.verdeOscuro)
-  doc.text(`En tiempo (<= ${etiquetaSlaCorta})`, boxX1 + boxW / 2, boxY + 7.2, { align: 'center' })
+  doc.text('En tiempo', boxX1 + boxW / 2, boxY + 7.2, { align: 'center' })
   doc.setFontSize(21)
   doc.text(String(kpis.slaDentro || 0), boxX1 + boxW / 2, boxY + 17.2, { align: 'center' })
 
@@ -992,7 +990,7 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
     },
     {
       titulo: 'Red Semafórica',
-      subtitulo: 'Cruceros y corredor Tuzobús',
+      subtitulo: 'Cruceros e intersecciones viales',
       datos: semaforo,
       colorNumero: C.doradoOscuro
     },

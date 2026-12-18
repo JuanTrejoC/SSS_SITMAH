@@ -859,7 +859,7 @@ export default function Estadisticas() {
 
   const todasVerticales = [
     { id: 'oficina', nombre: 'Reportes Tecnológicos', subtitulo: 'Oficinas, cómputo y redes', datos: oficina, color: COLORS.guinda, icon: Monitor },
-    { id: 'semaforo', nombre: 'Red Semafórica', subtitulo: 'Cruceros y corredor Tuzobús', datos: semaforo, color: COLORS.dorado, icon: TrafficCone },
+    { id: 'semaforo', nombre: 'Red Semafórica', subtitulo: 'Cruceros e intersecciones viales', datos: semaforo, color: COLORS.dorado, icon: TrafficCone },
     { id: 'infraestructura', nombre: 'Infraestructura', subtitulo: 'Estaciones y sedes SITMAH', datos: infraestructura, color: '#4B5563', icon: Building2 }
   ]
 
