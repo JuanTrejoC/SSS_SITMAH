@@ -16,6 +16,7 @@ import {
 } from 'docx';
 import logoSitmahResguardo from '../assets/logo_sitmah_resguardo.png';
 import escudoHidalgoResguardo from '../assets/escudo_hidalgo_resguardo.png';
+import { leerVedaElectoralCacheada } from './temaGlobal';
 import { formatearNombrePorApellido } from './formatoNombre';
 import { abrirVistaPreviaDocxBlob } from './visorPdf';
 
@@ -453,12 +454,13 @@ export async function generarResguardoDocx(resguardo) {
   let escudoBuffer = null;
 
   try {
+    const vedaActiva = leerVedaElectoralCacheada();
     const [resSitmah, resEscudo] = await Promise.all([
-      fetch(logoSitmahResguardo),
+      vedaActiva ? Promise.resolve(null) : fetch(logoSitmahResguardo),
       fetch(escudoHidalgoResguardo)
     ]);
-    if (resSitmah.ok) sitmahBuffer = await resSitmah.arrayBuffer();
-    if (resEscudo.ok) escudoBuffer = await resEscudo.arrayBuffer();
+    if (resSitmah?.ok) sitmahBuffer = await resSitmah.arrayBuffer();
+    if (resEscudo?.ok) escudoBuffer = await resEscudo.arrayBuffer();
   } catch (e) {
     console.warn('No se pudieron cargar los logos de cabecera para Word', e);
   }
@@ -1692,12 +1694,13 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
   let sitmahBuffer = null;
   let escudoBuffer = null;
   try {
+    const vedaActiva = leerVedaElectoralCacheada();
     const [resSitmah, resEscudo] = await Promise.all([
-      fetch(logoSitmahResguardo),
+      vedaActiva ? Promise.resolve(null) : fetch(logoSitmahResguardo),
       fetch(escudoHidalgoResguardo)
     ]);
-    if (resSitmah.ok) sitmahBuffer = await resSitmah.arrayBuffer();
-    if (resEscudo.ok) escudoBuffer = await resEscudo.arrayBuffer();
+    if (resSitmah?.ok) sitmahBuffer = await resSitmah.arrayBuffer();
+    if (resEscudo?.ok) escudoBuffer = await resEscudo.arrayBuffer();
   } catch (e) {
     console.warn('No se pudieron cargar los logos de cabecera para Word consolidado', e);
   }

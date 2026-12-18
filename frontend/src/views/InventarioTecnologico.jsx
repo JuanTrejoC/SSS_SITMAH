@@ -20,6 +20,7 @@ import { formatearNombrePorApellido } from '../utils/formatoNombre';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import logoSitrachSrc from '../assets/logoSSS.png';
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png';
+import { leerVedaElectoralCacheada } from '../utils/temaGlobal';
 
 const TIPOS_EQUIPO = [
   { value: 'escritorio', label: 'Escritorio', icon: FaDesktop, group: 'Computadoras' },
@@ -698,7 +699,7 @@ export default function InventarioTecnologico() {
       });
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImg(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
         loadImg(escudoHidalgoSrc)
       ]);
 
@@ -1002,7 +1003,7 @@ export default function InventarioTecnologico() {
         });
 
         const [logoSitrach, logoHidalgo] = await Promise.all([
-          loadImg(logoSitrachSrc),
+          leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
           loadImg(escudoHidalgoSrc)
         ]);
 

@@ -6,6 +6,21 @@ import { notificarCambioReporte } from '../utils/notificacionesLeidas'
 import ModalCamara from './ModalCamara'
 import VisorFotoModal from './VisorFotoModal'
 import { formatearNombrePorApellido } from '../utils/formatoNombre'
+import {
+  claveReporteOffline,
+  esErrorDeConexion,
+  fetchConTimeout,
+  guardarBorradorOffline,
+  obtenerBorradorOffline,
+  eliminarBorradorOffline,
+  encolarCierreOffline,
+  obtenerPendienteOffline,
+  eliminarDeColaOffline,
+  desempaquetarEvidencias,
+  sincronizarColaOffline,
+  EVENTO_COLA_OFFLINE,
+  EVENTO_REPORTE_SINCRONIZADO,
+} from '../utils/offlineCierres'
 
 export default function AtencionReporte({ reporte, tipo, user: propUser, onActualizado, apiBaseUrl }) {
   const { user: contextUser } = useAuth() || {}
@@ -25,6 +40,13 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   const [cambiarFirma, setCambiarFirma] = useState(false)
   const [agregandoFirmaPendiente, setAgregandoFirmaPendiente] = useState(false)
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
+  const [pendienteOffline, setPendienteOffline] = useState(null)
+  const [borradorRecuperado, setBorradorRecuperado] = useState(false)
+  const [reintentandoOffline, setReintentandoOffline] = useState(false)
+  const firmaBase64Ref = useRef(null)
+  const borradorListoRef = useRef(false)
+
+  const claveOffline = claveReporteOffline(tipo, reporte?.id)
 
   const pad2 = (n) => String(n).padStart(2, '0')
 
@@ -81,39 +103,174 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
   })
   const [vistasPreviasEvidencia, setVistasPreviasEvidencia] = useState([])
 
-  // Sincronizar campos cuando cambia el reporte o el usuario
+  const dibujarFirmaEnCanvas = (base64) => {
+    if (!base64) return
+    firmaBase64Ref.current = base64
+    const intentar = (intentos = 0) => {
+      const canvas = canvasRef.current
+      if (!canvas) {
+        if (intentos < 8) setTimeout(() => intentar(intentos + 1), 60)
+        return
+      }
+      const ctx = canvas.getContext('2d')
+      const img = new Image()
+      img.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        configurarCanvasCtx(ctx)
+        setHayFirma(true)
+      }
+      img.src = base64
+    }
+    intentar()
+  }
+
+  // Sincronizar campos solo cuando cambia de reporte o de estado (evita borrar datos al refrescar detalles con señal lenta)
   useEffect(() => {
+    let cancelado = false
+    borradorListoRef.current = false
+    setBorradorRecuperado(false)
+    firmaBase64Ref.current = null
+
     const fh = extraerFechaYHora(reporte?.fechaResolucion)
-    setDatosCierre({
+    const estadoBase = {
       tecnicoAtendio: reporte?.tecnicoAtendio ? formatearNombrePorApellido(reporte.tecnicoAtendio) : obtenerNombreSesion(),
       fechaAtencion: fh.fecha,
       horaAtencion: fh.hora,
       diagnostico: reporte?.diagnosticoSolucion || '',
       descripcion: reporte?.descripcion || '',
       evidenciasSolucion: []
+    }
+    setDatosCierre(estadoBase)
+    setVistasPreviasEvidencia(prev => {
+      prev.forEach(vp => { if (vp.url) URL.revokeObjectURL(vp.url) })
+      return []
     })
-    vistasPreviasEvidencia.forEach(vp => {
-      if (vp.url) URL.revokeObjectURL(vp.url)
-    })
-    setVistasPreviasEvidencia([])
     setHayFirma(false)
     setModoEdicionResuelto(false)
     setCambiarFirma(false)
     setAgregandoFirmaPendiente(false)
     setCamaraAbierta(false)
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ''
-    }
-    if (cameraInputRef.current) {
-      cameraInputRef.current.value = ''
-    }
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    if (cameraInputRef.current) cameraInputRef.current.value = ''
     if (canvasRef.current) {
       const canvas = canvasRef.current
       const ctx = canvas.getContext('2d')
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.beginPath()
     }
-  }, [reporte?.id, reporte?.estado, reporte?.fechaResolucion, reporte?.tecnicoAtendio, reporte?.diagnosticoSolucion, currentUser?.nombre, currentUser?.username])
+
+    if (!reporte?.id) {
+      borradorListoRef.current = true
+      return
+    }
+
+    // Revisar si existe un cierre ya encolado offline o un borrador guardado localmente
+    Promise.all([
+      obtenerPendienteOffline(claveOffline),
+      obtenerBorradorOffline(claveOffline),
+    ]).then(([pendiente, borrador]) => {
+      if (cancelado) return
+      setPendienteOffline(pendiente || null)
+
+      if (!pendiente && borrador && reporte?.estado !== 'resuelto') {
+        const archivosRestaurados = desempaquetarEvidencias(borrador.evidencias)
+        const tieneAlgo =
+          Boolean(borrador.diagnostico && borrador.diagnostico !== (reporte?.diagnosticoSolucion || '')) ||
+          archivosRestaurados.length > 0 ||
+          Boolean(borrador.firmaBase64)
+
+        if (tieneAlgo) {
+          setDatosCierre(prev => ({
+            ...prev,
+            tecnicoAtendio: borrador.tecnicoAtendio || prev.tecnicoAtendio,
+            fechaAtencion: borrador.fechaAtencion || prev.fechaAtencion,
+            horaAtencion: borrador.horaAtencion || prev.horaAtencion,
+            diagnostico: borrador.diagnostico ?? prev.diagnostico,
+            evidenciasSolucion: archivosRestaurados,
+          }))
+          if (archivosRestaurados.length > 0) {
+            setVistasPreviasEvidencia(
+              archivosRestaurados.map((file, idx) => ({
+                id: `rest-${Date.now()}-${idx}`,
+                url: URL.createObjectURL(file),
+                name: file.name,
+                size: (file.size / (1024 * 1024)).toFixed(2),
+              }))
+            )
+          }
+          if (borrador.firmaBase64) {
+            dibujarFirmaEnCanvas(borrador.firmaBase64)
+          }
+          setBorradorRecuperado(true)
+        }
+      }
+      borradorListoRef.current = true
+    })
+
+    return () => { cancelado = true }
+  }, [reporte?.id, reporte?.estado])
+
+  // Escuchar cambios en la cola offline / sincronizaciones completadas
+  useEffect(() => {
+    const actualizarPendiente = async () => {
+      if (!reporte?.id) return
+      const p = await obtenerPendienteOffline(claveOffline)
+      setPendienteOffline(p || null)
+    }
+    const onSincronizado = (e) => {
+      const lista = e?.detail?.sincronizados || []
+      const match = lista.find((s) => s.clave === claveOffline)
+      if (match) {
+        setPendienteOffline(null)
+        setBorradorRecuperado(false)
+        if (match.data && onActualizado) {
+          onActualizado(match.data)
+        }
+      }
+    }
+    window.addEventListener(EVENTO_COLA_OFFLINE, actualizarPendiente)
+    window.addEventListener(EVENTO_REPORTE_SINCRONIZADO, onSincronizado)
+    return () => {
+      window.removeEventListener(EVENTO_COLA_OFFLINE, actualizarPendiente)
+      window.removeEventListener(EVENTO_REPORTE_SINCRONIZADO, onSincronizado)
+    }
+  }, [claveOffline, reporte?.id])
+
+  // Auto-respaldo automático en IndexedDB mientras el usuario llena solución, fotos o firma
+  useEffect(() => {
+    if (!borradorListoRef.current || !reporte?.id || reporte?.estado === 'resuelto' || pendienteOffline) return
+    const tieneContenido =
+      Boolean((datosCierre.diagnostico || '').trim() && (datosCierre.diagnostico || '').trim() !== (reporte?.diagnosticoSolucion || '').trim()) ||
+      (datosCierre.evidenciasSolucion?.length || 0) > 0 ||
+      Boolean(hayFirma && firmaBase64Ref.current)
+
+    const timer = setTimeout(() => {
+      if (tieneContenido) {
+        guardarBorradorOffline(claveOffline, {
+          tecnicoAtendio: datosCierre.tecnicoAtendio,
+          fechaAtencion: datosCierre.fechaAtencion,
+          horaAtencion: datosCierre.horaAtencion,
+          diagnostico: datosCierre.diagnostico,
+          firmaBase64: hayFirma ? firmaBase64Ref.current : null,
+          evidenciasSolucion: datosCierre.evidenciasSolucion,
+        })
+      }
+    }, 350)
+
+    return () => clearTimeout(timer)
+  }, [
+    claveOffline,
+    reporte?.id,
+    reporte?.estado,
+    pendienteOffline,
+    datosCierre.tecnicoAtendio,
+    datosCierre.fechaAtencion,
+    datosCierre.horaAtencion,
+    datosCierre.diagnostico,
+    datosCierre.evidenciasSolucion,
+    hayFirma,
+  ])
 
   const configurarCanvasCtx = (ctx) => {
     if (!ctx) return
@@ -179,6 +336,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       const ctx = canvas.getContext('2d')
       ctx.closePath()
       ctx.beginPath()
+      try {
+        firmaBase64Ref.current = canvas.toDataURL('image/png')
+      } catch {
+        // noop
+      }
     }
     setDibujando(false)
   }
@@ -191,6 +353,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       ctx.beginPath()
       configurarCanvasCtx(ctx)
     }
+    firmaBase64Ref.current = null
     setHayFirma(false)
     setDibujando(false)
   }
@@ -308,21 +471,66 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
     }
   }
 
-  const obtenerEndpointEstado = () => {
-    if (tipo === 'oficina') return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/estado`
-    if (tipo === 'infraestructura') return `${apiBaseUrl}/api/admin/reportes/infraestructura/${reporte.id}/estado`
-    return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/estado`
+  const obtenerRutaEstado = () => {
+    if (tipo === 'oficina') return `/api/admin/reportes/oficina/${reporte.id}/estado`
+    if (tipo === 'infraestructura') return `/api/admin/reportes/infraestructura/${reporte.id}/estado`
+    return `/api/admin/reportes/semaforo/${reporte.id}/estado`
   }
+
+  const obtenerEndpointEstado = () => `${apiBaseUrl}${obtenerRutaEstado()}`
 
   const obtenerEndpointModificar = () => {
     if (tipo === 'semaforo') return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/modificar-resuelto`
     return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/modificar-resuelto`
   }
 
-  const obtenerEndpointFirma = () => {
-    if (tipo === 'oficina') return `${apiBaseUrl}/api/admin/reportes/oficina/${reporte.id}/firma`
-    if (tipo === 'infraestructura') return `${apiBaseUrl}/api/admin/reportes/infraestructura/${reporte.id}/firma`
-    return `${apiBaseUrl}/api/admin/reportes/semaforo/${reporte.id}/firma`
+  const obtenerRutaFirma = () => {
+    if (tipo === 'oficina') return `/api/admin/reportes/oficina/${reporte.id}/firma`
+    if (tipo === 'infraestructura') return `/api/admin/reportes/infraestructura/${reporte.id}/firma`
+    return `/api/admin/reportes/semaforo/${reporte.id}/firma`
+  }
+
+  const obtenerEndpointFirma = () => `${apiBaseUrl}${obtenerRutaFirma()}`
+
+  const reintentarEnvioOfflineAhora = async () => {
+    if (!currentUser?.token) return
+    setReintentandoOffline(true)
+    try {
+      const res = await sincronizarColaOffline({ apiBaseUrl, token: currentUser.token })
+      if (res.enviados > 0) {
+        Swal.fire({
+          icon: 'success',
+          title: '¡Sincronizado!',
+          text: 'El reporte guardado sin conexión se envió correctamente al servidor.',
+          timer: 2000,
+          showConfirmButton: false
+        })
+      } else {
+        Swal.fire(
+          'Sin conexión todavía',
+          'El servidor aún no responde. Tus fotos, diagnóstico y firma siguen guardados de forma segura en este dispositivo.',
+          'info'
+        )
+      }
+    } finally {
+      setReintentandoOffline(false)
+    }
+  }
+
+  const descartarBorradorLocal = async () => {
+    await eliminarBorradorOffline(claveOffline)
+    const fh = extraerFechaYHora(reporte?.fechaResolucion)
+    setDatosCierre({
+      tecnicoAtendio: reporte?.tecnicoAtendio ? formatearNombrePorApellido(reporte.tecnicoAtendio) : obtenerNombreSesion(),
+      fechaAtencion: fh.fecha,
+      horaAtencion: fh.hora,
+      diagnostico: reporte?.diagnosticoSolucion || '',
+      descripcion: reporte?.descripcion || '',
+      evidenciasSolucion: []
+    })
+    eliminarTodasFotosSolucion()
+    limpiarFirma()
+    setBorradorRecuperado(false)
   }
 
   // Agregar firma de conformidad faltante a un reporte ya resuelto (sin consumir la modificación única)
@@ -337,19 +545,56 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       return
     }
 
+    const firmaBase64 = canvasRef.current.toDataURL('image/png')
+    const guardarFirmaOffline = async () => {
+      const registro = await encolarCierreOffline({
+        clave: claveOffline,
+        reporteId: reporte.id,
+        tipo,
+        folio: reporte.folio || `#${reporte.id}`,
+        accion: 'firma_pendiente',
+        rutaEndpoint: obtenerRutaFirma(),
+        campos: { firma_satisfaccion: firmaBase64 },
+      })
+      setPendienteOffline(registro)
+      setAgregandoFirmaPendiente(false)
+      Swal.fire({
+        title: 'Firma guardada sin conexión',
+        text: 'No hay señal en este momento, pero la firma quedó resguardada en tu dispositivo. Se enviará automáticamente cuando recuperes internet.',
+        icon: 'info',
+        confirmButtonColor: '#691B31'
+      })
+    }
+
     setGuardando(true)
     try {
-      const firmaBase64 = canvasRef.current.toDataURL('image/png')
-      const res = await fetch(obtenerEndpointFirma(), {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${currentUser?.token}`
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await guardarFirmaOffline()
+        return
+      }
+
+      const res = await fetchConTimeout(
+        obtenerEndpointFirma(),
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${currentUser?.token}`
+          },
+          body: JSON.stringify({ firma_satisfaccion: firmaBase64 })
         },
-        body: JSON.stringify({ firma_satisfaccion: firmaBase64 })
-      })
+        25000
+      )
+
+      if (esErrorDeConexion(null, res)) {
+        await guardarFirmaOffline()
+        return
+      }
+
       const json = await res.json()
       if (res.ok && json.ok) {
+        await eliminarDeColaOffline(claveOffline)
+        await eliminarBorradorOffline(claveOffline)
         Swal.fire({
           title: '¡Firma guardada!',
           text: 'La firma de conformidad se registró correctamente en el reporte.',
@@ -359,6 +604,7 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         })
         setAgregandoFirmaPendiente(false)
         setHayFirma(false)
+        firmaBase64Ref.current = null
         notificarCambioReporte()
         if (onActualizado) {
           onActualizado(json.data)
@@ -368,7 +614,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       }
     } catch (err) {
       console.error('Error al guardar firma pendiente:', err)
-      Swal.fire('Error de red', 'No se pudo conectar con el servidor para guardar la firma.', 'error')
+      if (esErrorDeConexion(err)) {
+        await guardarFirmaOffline()
+      } else {
+        Swal.fire('Error', 'No se pudo guardar la firma. Intenta nuevamente.', 'error')
+      }
     } finally {
       setGuardando(false)
     }
@@ -402,15 +652,45 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       if (!confirm.isConfirmed) return
     }
 
+    const camposEnvio = {
+      estado: 'en_proceso',
+      tecnico_atendio: datosCierre.tecnicoAtendio.trim(),
+      fecha_resolucion: construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion),
+      diagnostico_solucion: datosCierre.diagnostico.trim() || 'Reporte en atención técnica.',
+      comentario: 'Atención en proceso',
+    }
+
+    const guardarAvanceOffline = async () => {
+      const registro = await encolarCierreOffline({
+        clave: claveOffline,
+        reporteId: reporte.id,
+        tipo,
+        folio: reporte.folio || `#${reporte.id}`,
+        accion: 'en_proceso',
+        rutaEndpoint: obtenerRutaEstado(),
+        campos: camposEnvio,
+        evidencias: datosCierre.evidenciasSolucion || [],
+      })
+      setPendienteOffline(registro)
+      setBorradorRecuperado(false)
+      Swal.fire({
+        title: 'Guardado sin conexión',
+        text: 'Tu avance y evidencia quedaron resguardados en este dispositivo. Se subirán automáticamente en cuanto recuperes internet.',
+        icon: 'info',
+        confirmButtonColor: '#691B31'
+      })
+    }
+
     setGuardando(true)
 
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await guardarAvanceOffline()
+        return
+      }
+
       const formData = new FormData()
-      formData.append('estado', 'en_proceso')
-      formData.append('tecnico_atendio', datosCierre.tecnicoAtendio.trim())
-      formData.append('fecha_resolucion', construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion))
-      formData.append('diagnostico_solucion', datosCierre.diagnostico.trim() || 'Reporte en atención técnica.')
-      formData.append('comentario', 'Atención en proceso')
+      Object.entries(camposEnvio).forEach(([k, v]) => formData.append(k, v))
 
       if (datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0) {
         datosCierre.evidenciasSolucion.forEach((arch) => {
@@ -418,17 +698,30 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         })
       }
 
-      const res = await fetch(obtenerEndpointEstado(), {
-        method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${currentUser?.token}`
+      const res = await fetchConTimeout(
+        obtenerEndpointEstado(),
+        {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${currentUser?.token}`
+          },
+          body: formData
         },
-        body: formData
-      })
+        30000
+      )
+
+      if (esErrorDeConexion(null, res)) {
+        await guardarAvanceOffline()
+        return
+      }
 
       const json = await res.json()
 
       if (res.ok && json.ok) {
+        await eliminarDeColaOffline(claveOffline)
+        await eliminarBorradorOffline(claveOffline)
+        setPendienteOffline(null)
+        setBorradorRecuperado(false)
         eliminarTodasFotosSolucion()
         Swal.fire(
           '¡Guardado en Proceso!',
@@ -446,7 +739,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       }
     } catch (err) {
       console.error('Error al guardar reporte en proceso:', err)
-      Swal.fire('Error de red', 'No se pudo conectar con el servidor para guardar el avance.', 'error')
+      if (esErrorDeConexion(err)) {
+        await guardarAvanceOffline()
+      } else {
+        Swal.fire('Error', 'No se pudo guardar el avance.', 'error')
+      }
     } finally {
       setGuardando(false)
     }
@@ -513,23 +810,55 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
 
     if (!confirm.isConfirmed) return
 
+    let firmaBase64 = reporte.firmaSatisfaccion || null
+    if (canvasRef.current && hayFirma) {
+      firmaBase64 = canvasRef.current.toDataURL('image/png')
+    } else if (hayFirma && firmaBase64Ref.current) {
+      firmaBase64 = firmaBase64Ref.current
+    }
+
+    const camposEnvio = {
+      estado: 'resuelto',
+      tecnico_atendio: datosCierre.tecnicoAtendio.trim(),
+      fecha_resolucion: construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion),
+      diagnostico_solucion: datosCierre.diagnostico.trim() || 'Reporte resuelto satisfactoriamente.',
+      comentario: datosCierre.diagnostico.trim() || 'Reporte finalizado y resuelto',
+      ...(firmaBase64 ? { firma_satisfaccion: firmaBase64 } : {}),
+    }
+
+    const guardarCierreOffline = async () => {
+      const registro = await encolarCierreOffline({
+        clave: claveOffline,
+        reporteId: reporte.id,
+        tipo,
+        folio: reporte.folio || `#${reporte.id}`,
+        accion: 'resolver',
+        rutaEndpoint: obtenerRutaEstado(),
+        campos: camposEnvio,
+        evidencias: datosCierre.evidenciasSolucion || [],
+      })
+      setPendienteOffline(registro)
+      setBorradorRecuperado(false)
+      Swal.fire({
+        title: 'Guardado sin conexión en este dispositivo',
+        text: esSemaforo
+          ? 'No hay conexión en este momento, pero tu solución y fotografía(s) quedaron resguardadas. Se enviarán automáticamente en cuanto recuperes señal.'
+          : 'No hay conexión en este momento, pero tu solución, fotografía(s) y firma quedaron resguardadas. Ya puedes retirarte; se enviarán automáticamente en cuanto recuperes señal.',
+        icon: 'success',
+        confirmButtonColor: '#691B31'
+      })
+    }
+
     setGuardando(true)
 
     try {
-      let firmaBase64 = reporte.firmaSatisfaccion || null
-      if (canvasRef.current && hayFirma) {
-        firmaBase64 = canvasRef.current.toDataURL('image/png')
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await guardarCierreOffline()
+        return
       }
 
       const formData = new FormData()
-      formData.append('estado', 'resuelto')
-      formData.append('tecnico_atendio', datosCierre.tecnicoAtendio.trim())
-      formData.append('fecha_resolucion', construirFechaResolucion(datosCierre.fechaAtencion, datosCierre.horaAtencion))
-      formData.append('diagnostico_solucion', datosCierre.diagnostico.trim() || 'Reporte resuelto satisfactoriamente.')
-      formData.append('comentario', datosCierre.diagnostico.trim() || 'Reporte finalizado y resuelto')
-      if (firmaBase64) {
-        formData.append('firma_satisfaccion', firmaBase64)
-      }
+      Object.entries(camposEnvio).forEach(([k, v]) => formData.append(k, v))
 
       if (datosCierre.evidenciasSolucion && datosCierre.evidenciasSolucion.length > 0) {
         datosCierre.evidenciasSolucion.forEach((arch) => {
@@ -537,17 +866,31 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
         })
       }
 
-      const res = await fetch(obtenerEndpointEstado(), {
-        method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${currentUser?.token}`
+      const res = await fetchConTimeout(
+        obtenerEndpointEstado(),
+        {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${currentUser?.token}`
+          },
+          body: formData
         },
-        body: formData
-      })
+        35000
+      )
+
+      if (esErrorDeConexion(null, res)) {
+        await guardarCierreOffline()
+        return
+      }
 
       const json = await res.json()
 
       if (res.ok && json.ok) {
+        await eliminarDeColaOffline(claveOffline)
+        await eliminarBorradorOffline(claveOffline)
+        setPendienteOffline(null)
+        setBorradorRecuperado(false)
+        firmaBase64Ref.current = null
         Swal.fire('¡Reporte Resuelto!', 'La atención, evidencia y firma han sido registradas exitosamente.', 'success')
         notificarCambioReporte()
         if (onActualizado) {
@@ -558,7 +901,11 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
       }
     } catch (err) {
       console.error('Error al resolver reporte:', err)
-      Swal.fire('Error de red', 'No se pudo conectar con el servidor para cerrar el reporte.', 'error')
+      if (esErrorDeConexion(err)) {
+        await guardarCierreOffline()
+      } else {
+        Swal.fire('Error', 'No se pudo cerrar el reporte.', 'error')
+      }
     } finally {
       setGuardando(false)
     }
@@ -1349,6 +1696,87 @@ export default function AtencionReporte({ reporte, tipo, user: propUser, onActua
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {pendienteOffline && (
+        <div style={{
+          marginBottom: '1rem',
+          padding: '0.85rem 1rem',
+          borderRadius: '10px',
+          backgroundColor: '#FFFBEB',
+          border: '1.5px solid #FCD34D',
+          color: '#92400E',
+          fontSize: '0.84rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.55rem'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div>
+              <strong>Cierre guardado sin conexión en este dispositivo.</strong>{' '}
+              Tu diagnóstico{pendienteOffline.evidencias?.length ? `, ${pendienteOffline.evidencias.length} fotografía(s)` : ''}{pendienteOffline.campos?.firma_satisfaccion ? ' y firma' : ''} están resguardados y se enviarán automáticamente al volver la señal.
+            </div>
+            <button
+              type="button"
+              disabled={reintentandoOffline}
+              onClick={reintentarEnvioOfflineAhora}
+              style={{
+                backgroundColor: '#691B31',
+                color: 'white',
+                border: 'none',
+                borderRadius: '7px',
+                padding: '0.4rem 0.85rem',
+                fontSize: '0.78rem',
+                fontWeight: '700',
+                cursor: reintentandoOffline ? 'wait' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <FaSyncAlt size={11} className={reintentandoOffline ? 'fa-spin' : ''} />
+              {reintentandoOffline ? 'Enviando...' : 'Reintentar envío'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!pendienteOffline && borradorRecuperado && (
+        <div style={{
+          marginBottom: '1rem',
+          padding: '0.65rem 0.9rem',
+          borderRadius: '10px',
+          backgroundColor: '#ECFDF5',
+          border: '1px solid #A7F3D0',
+          color: '#065F46',
+          fontSize: '0.82rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+          flexWrap: 'wrap'
+        }}>
+          <span>
+            <strong>Borrador recuperado:</strong> se restauraron tu diagnóstico, evidencia y firma guardados localmente.
+          </span>
+          <button
+            type="button"
+            onClick={descartarBorradorLocal}
+            style={{
+              background: 'white',
+              border: '1px solid #6EE7B7',
+              color: '#047857',
+              borderRadius: '6px',
+              padding: '0.25rem 0.6rem',
+              fontSize: '0.76rem',
+              fontWeight: '600',
+              cursor: 'pointer'
+            }}
+          >
+            Limpiar borrador
+          </button>
         </div>
       )}
 

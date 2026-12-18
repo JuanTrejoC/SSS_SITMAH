@@ -12,12 +12,15 @@ function leerConfigDesdeDisco() {
     if (fs.existsSync(configPath)) {
       const raw = fs.readFileSync(configPath, 'utf8');
       const parsed = JSON.parse(raw);
-      return { escalaGrises: Boolean(parsed?.escalaGrises) };
+      return {
+        escalaGrises: Boolean(parsed?.escalaGrises),
+        vedaElectoral: Boolean(parsed?.vedaElectoral)
+      };
     }
   } catch (err) {
     console.warn('No se pudo leer config-sistema.json, usando valores por defecto:', err.message);
   }
-  return { escalaGrises: false };
+  return { escalaGrises: false, vedaElectoral: false };
 }
 
 function obtenerEstadoTema() {
@@ -27,8 +30,12 @@ function obtenerEstadoTema() {
   return cacheTema;
 }
 
-function guardarEstadoTema(escalaGrises) {
-  const nuevoEstado = { escalaGrises: Boolean(escalaGrises) };
+function guardarEstadoConfig(parcial = {}) {
+  const actual = obtenerEstadoTema();
+  const nuevoEstado = {
+    escalaGrises: typeof parcial.escalaGrises === 'boolean' ? parcial.escalaGrises : actual.escalaGrises,
+    vedaElectoral: typeof parcial.vedaElectoral === 'boolean' ? parcial.vedaElectoral : actual.vedaElectoral
+  };
   try {
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
@@ -48,15 +55,21 @@ async function obtenerTemaPublico(req, res) {
 }
 
 async function actualizarTemaAdmin(req, res) {
-  const { escalaGrises } = req.body || {};
-  if (typeof escalaGrises !== 'boolean') {
-    return fail(res, 'El campo escalaGrises debe ser booleano', 400);
+  const { escalaGrises, vedaElectoral } = req.body || {};
+  const tieneEscala = typeof escalaGrises === 'boolean';
+  const tieneVeda = typeof vedaElectoral === 'boolean';
+  if (!tieneEscala && !tieneVeda) {
+    return fail(res, 'Debes enviar escalaGrises o vedaElectoral como booleano', 400);
   }
-  const actualizado = guardarEstadoTema(escalaGrises);
+  const actualizado = guardarEstadoConfig({
+    ...(tieneEscala ? { escalaGrises } : {}),
+    ...(tieneVeda ? { vedaElectoral } : {})
+  });
   ok(res, actualizado);
 }
 
 module.exports = {
+  obtenerEstadoTema,
   obtenerTemaPublico,
   actualizarTemaAdmin
 };

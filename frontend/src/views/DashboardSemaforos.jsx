@@ -268,6 +268,13 @@ export default function DashboardSemaforos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
+  useEffect(() => {
+    const onSincronizado = () => cargarReportes()
+    window.addEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    return () => window.removeEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
+
   const asignarPieza = async () => {
     if (!componenteSeleccionado) {
       Swal.fire('Atención', 'Seleccione un componente o refacción', 'warning');
@@ -1136,11 +1143,10 @@ export default function DashboardSemaforos() {
                 <div><strong>Origen del Reporte:</strong> {verDetalle.origen || '—'}</div>
                 <div><strong>Crucero Afectado:</strong> {verDetalle.crucero?.nombre || '—'}</div>
                 <div><strong>Tipo de Falla:</strong> {obtenerTextoFalla(verDetalle)}</div>
-                <div><strong>Fecha y Hora del Siniestro:</strong> {verDetalle.horaDano ? new Date(verDetalle.horaDano).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</div>
                 <div>
                   <strong>Estado:</strong> {obtenerNombreEstado(verDetalle.estado)}
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}><strong>Fecha Registro:</strong> {new Date(verDetalle.createdAt).toLocaleString('es-MX')}</div>
+                <div><strong>Fecha Registro:</strong> {new Date(verDetalle.createdAt).toLocaleString('es-MX')}</div>
 
                 <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
                   <strong>Observaciones de la Falla:</strong>

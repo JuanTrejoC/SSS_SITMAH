@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const sizeOf = require('image-size');
 const { formatearNombrePorApellido } = require('../utils/formatoNombre');
+const { obtenerEstadoTema } = require('../controllers/configSistemaController');
 
 function aplicarEstiloTabla(sheet) {
   // Activar líneas de cuadrícula para que siempre sean visibles
@@ -410,13 +411,14 @@ function agregarBannerInstitucional(workbook, sheet, { subtitulo, periodoTexto, 
   // Fila 4: Separador
   sheet.getRow(4).height = 10;
 
-  // Logos oficiales
+  // Logos oficiales (en veda electoral se omite el logo de SITRAC-H y se conserva solo el Escudo de Hidalgo)
   try {
     const assetsDir = path.resolve(__dirname, '../../assets');
     const logoSitrachPath = path.join(assetsDir, 'logo_sitrach.png');
     const escudoHidalgoPath = path.join(assetsDir, 'escudo_hidalgo.png');
+    const vedaActiva = Boolean(obtenerEstadoTema()?.vedaElectoral);
 
-    if (fs.existsSync(logoSitrachPath)) {
+    if (!vedaActiva && fs.existsSync(logoSitrachPath)) {
       const logoBuffer = fs.readFileSync(logoSitrachPath);
       const imgId1 = workbook.addImage({ buffer: logoBuffer, extension: 'png' });
       sheet.addImage(imgId1, {

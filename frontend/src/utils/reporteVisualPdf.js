@@ -6,6 +6,7 @@ import logoSitrachSrc from '../assets/logoSSS_hd.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { obtenerRangoSemanaTexto } from './dateUtils'
 import { abrirVistaPreviaPdf } from './visorPdf'
+import { leerVedaElectoralCacheada } from './temaGlobal'
 
 const C = {
   guinda: [105, 27, 49],       // #691B31
@@ -89,8 +90,8 @@ function renderSankeyCanvasBase64(flujo, total) {
   if (!flujo || !total || total <= 0) return null
 
   const scale = 3
-  const W = 680
-  const H = 310
+  const W = 640
+  const H = 445
   const canvas = document.createElement('canvas')
   canvas.width = W * scale
   canvas.height = H * scale
@@ -100,12 +101,12 @@ function renderSankeyCanvasBase64(flujo, total) {
   ctx.fillStyle = '#FFFFFF'
   ctx.fillRect(0, 0, W, H)
 
-  const headerY = 18
-  const topY = 38
-  const padBot = 20
-  const colX = [172, 352, 532]
-  const nodeW = 14
-  const gap = 14
+  const headerY = 22
+  const topY = 48
+  const padBot = 24
+  const colX = [178, 332, 486]
+  const nodeW = 18
+  const gap = 18
 
   const paletaOrigen = ['#691B31', '#BC955B', '#4B5563', '#8C2D46', '#9A743B']
   const colColors = {
@@ -150,7 +151,7 @@ function renderSankeyCanvasBase64(flujo, total) {
     const activos = (items || []).filter(i => i.value > 0)
     const usableH = H - topY - padBot - Math.max(activos.length - 1, 0) * gap
     const sum = activos.reduce((a, b) => a + b.value, 0) || 1
-    const minH = Math.min(24, usableH / Math.max(activos.length, 1))
+    const minH = Math.min(38, usableH / Math.max(activos.length, 1))
 
     const heights = activos.map(item => Math.max(minH, (item.value / sum) * usableH))
     const totalRaw = heights.reduce((a, b) => a + b, 0)
@@ -173,7 +174,7 @@ function renderSankeyCanvasBase64(flujo, total) {
       map[item.id] = {
         id: item.id,
         label: rawLabel,
-        shortLabel: rawLabel.length > 21 ? `${rawLabel.slice(0, 20)}…` : rawLabel,
+        shortLabel: rawLabel,
         value: item.value,
         x,
         y,
@@ -187,12 +188,22 @@ function renderSankeyCanvasBase64(flujo, total) {
     return map
   }
 
+  const truncarCanvas = (texto, maxPx) => {
+    const str = String(texto || '')
+    if (ctx.measureText(str).width <= maxPx) return str
+    let s = str
+    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxPx) {
+      s = s.slice(0, -1)
+    }
+    return `${s.trim()}…`
+  }
+
   const c0 = layoutCol(flujo.origenes || [], colX[0], true)
   const c1 = layoutCol(flujo.prioridades || [], colX[1], false)
   const c2 = layoutCol(flujo.estados || [], colX[2], false)
 
-  ctx.font = '600 12.5px Arial, Helvetica, sans-serif'
-  ctx.fillStyle = '#64748B'
+  ctx.font = 'bold 17.5px Arial, Helvetica, sans-serif'
+  ctx.fillStyle = '#475569'
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'right'
   ctx.fillText(flujo.etiquetaColumnaOrigen || 'Módulo', colX[0] + nodeW, headerY)
@@ -241,74 +252,76 @@ function renderSankeyCanvasBase64(flujo, total) {
 
   // Columna izquierda
   Object.values(c0).forEach(n => {
-    drawRoundedRect(n.x, n.y, nodeW, n.h, 4)
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 5)
     ctx.fillStyle = n.color
     ctx.fill()
 
     const midY = n.y + n.h / 2
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
-    ctx.font = 'bold 13px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 18px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#0F172A'
-    ctx.fillText(n.shortLabel, n.x - 11, midY - 7.5)
+    const labelIzq = truncarCanvas(n.shortLabel, colX[0] - 20)
+    ctx.fillText(labelIzq, n.x - 12, midY - 10.5)
 
-    ctx.font = '500 12px Arial, Helvetica, sans-serif'
-    ctx.fillStyle = '#64748B'
+    ctx.font = '600 16.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#475569'
     const pct = Math.round((n.value / total) * 100)
-    ctx.fillText(`${n.value} (${pct}%)`, n.x - 11, midY + 8.5)
+    ctx.fillText(`${n.value} (${pct}%)`, n.x - 12, midY + 11.5)
   })
 
   // Columna central (Prioridad con píldora)
   Object.values(c1).forEach(n => {
-    drawRoundedRect(n.x, n.y, nodeW, n.h, 4)
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 5)
     ctx.fillStyle = n.color
     ctx.fill()
 
     const pillText = `${n.label}: ${n.value}`
-    ctx.font = 'bold 12px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 16.5px Arial, Helvetica, sans-serif'
     const tw = ctx.measureText(pillText).width
-    const pw = Math.max(76, tw + 18)
-    const ph = 24
+    const pw = Math.max(96, tw + 24)
+    const ph = 32
     const px = n.x + nodeW / 2 - pw / 2
     const py = n.y + n.h / 2 - ph / 2
 
     ctx.save()
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)'
-    ctx.shadowBlur = 4
-    ctx.shadowOffsetY = 1
-    drawRoundedRect(px, py, pw, ph, 6)
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.10)'
+    ctx.shadowBlur = 5
+    ctx.shadowOffsetY = 1.5
+    drawRoundedRect(px, py, pw, ph, 7)
     ctx.fillStyle = '#FFFFFF'
     ctx.fill()
     ctx.restore()
 
-    drawRoundedRect(px, py, pw, ph, 6)
-    ctx.strokeStyle = '#E2E8F0'
-    ctx.lineWidth = 1.2
+    drawRoundedRect(px, py, pw, ph, 7)
+    ctx.strokeStyle = '#CBD5E1'
+    ctx.lineWidth = 1.4
     ctx.stroke()
 
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#1E293B'
+    ctx.fillStyle = '#0F172A'
     ctx.fillText(pillText, n.x + nodeW / 2, n.y + n.h / 2 + 0.5)
   })
 
   // Columna derecha (Estatus)
   Object.values(c2).forEach(n => {
-    drawRoundedRect(n.x, n.y, nodeW, n.h, 4)
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 5)
     ctx.fillStyle = n.color
     ctx.fill()
 
     const midY = n.y + n.h / 2
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    ctx.font = 'bold 13px Arial, Helvetica, sans-serif'
+    ctx.font = 'bold 18px Arial, Helvetica, sans-serif'
     ctx.fillStyle = '#0F172A'
-    ctx.fillText(n.label, n.x + nodeW + 11, midY - 7.5)
+    const labelDer = truncarCanvas(n.label, W - (n.x + nodeW + 18))
+    ctx.fillText(labelDer, n.x + nodeW + 12, midY - 10.5)
 
-    ctx.font = '500 12px Arial, Helvetica, sans-serif'
-    ctx.fillStyle = '#64748B'
+    ctx.font = '600 16.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#475569'
     const pct = Math.round((n.value / total) * 100)
-    ctx.fillText(`${n.value} (${pct}%)`, n.x + nodeW + 11, midY + 8.5)
+    ctx.fillText(`${n.value} (${pct}%)`, n.x + nodeW + 12, midY + 11.5)
   })
 
   return canvas.toDataURL('image/png')
@@ -320,8 +333,8 @@ function renderSankeyCanvasBase64(flujo, total) {
 function renderGaugeCanvasBase64(porcentaje, subtituloMeta) {
   const pct = Math.max(0, Math.min(100, Number(porcentaje) || 0))
   const scale = 3
-  const W = 420
-  const H = 225
+  const W = 440
+  const H = 240
   const canvas = document.createElement('canvas')
   canvas.width = W * scale
   canvas.height = H * scale
@@ -332,9 +345,9 @@ function renderGaugeCanvasBase64(porcentaje, subtituloMeta) {
   ctx.fillRect(0, 0, W, H)
 
   const cx = W / 2
-  const cy = 132
+  const cy = 122
   const r = 92
-  const arcWidth = 22
+  const arcWidth = 24
 
   // Arco fondo gris
   ctx.beginPath()
@@ -366,34 +379,34 @@ function renderGaugeCanvasBase64(porcentaje, subtituloMeta) {
   ctx.moveTo(cx, cy)
   ctx.lineTo(nx, ny)
   ctx.strokeStyle = '#691B31'
-  ctx.lineWidth = 4.2
+  ctx.lineWidth = 4.6
   ctx.lineCap = 'round'
   ctx.stroke()
 
   ctx.beginPath()
-  ctx.arc(cx, cy, 8, 0, Math.PI * 2)
+  ctx.arc(cx, cy, 8.5, 0, Math.PI * 2)
   ctx.fillStyle = '#691B31'
   ctx.fill()
 
   // Etiquetas 0% y 100%
-  ctx.font = '600 13px Arial, Helvetica, sans-serif'
-  ctx.fillStyle = '#64748B'
+  ctx.font = 'bold 17px Arial, Helvetica, sans-serif'
+  ctx.fillStyle = '#475569'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
   ctx.fillText('0%', cx - r, cy + 12)
   ctx.fillText('100%', cx + r, cy + 12)
 
   // Porcentaje principal
-  ctx.font = 'bold 42px Arial, Helvetica, sans-serif'
+  ctx.font = 'bold 50px Arial, Helvetica, sans-serif'
   ctx.fillStyle = colorArco
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-  ctx.fillText(`${pct}%`, cx, cy + 16)
+  ctx.fillText(`${pct}%`, cx, cy + 14)
 
   // Subtítulo debajo del porcentaje
-  ctx.font = '500 14.5px Arial, Helvetica, sans-serif'
-  ctx.fillStyle = '#64748B'
-  ctx.fillText(subtituloMeta || 'Atendidos en tiempo', cx, cy + 68)
+  ctx.font = '600 18.5px Arial, Helvetica, sans-serif'
+  ctx.fillStyle = '#475569'
+  ctx.fillText(subtituloMeta || 'Atendidos en tiempo', cx, cy + 75)
 
   return canvas.toDataURL('image/png')
 }
@@ -418,20 +431,20 @@ function dibujarChromeInstitucional(doc) {
 
     // Franja inferior dorada + guinda
     doc.setFillColor(...C.dorado)
-    doc.rect(0, pageHeight - 8.2, pageWidth, 0.7, 'F')
+    doc.rect(0, pageHeight - 8.9, pageWidth, 0.7, 'F')
     doc.setFillColor(...C.guinda)
-    doc.rect(0, pageHeight - 7.5, pageWidth, 7.5, 'F')
+    doc.rect(0, pageHeight - 8.2, pageWidth, 8.2, 'F')
 
     doc.setTextColor(255, 255, 255)
-    doc.setFontSize(7.2)
+    doc.setFontSize(8.8)
     doc.setFont(undefined, 'normal')
     doc.text(
       'SISTEMA INTEGRAL DE CONTROL SITRAC-H — SISTEMA INTEGRADO DE TRANSPORTE MASIVO DE HIDALGO',
       margin,
-      pageHeight - 2.7
+      pageHeight - 2.9
     )
     doc.setFont(undefined, 'bold')
-    doc.text(`Página ${i} de ${totalPaginas}`, pageWidth - margin, pageHeight - 2.7, { align: 'right' })
+    doc.text(`Página ${i} de ${totalPaginas}`, pageWidth - margin, pageHeight - 2.9, { align: 'right' })
   }
 }
 
@@ -470,31 +483,31 @@ function dibujarTarjetaUbicaciones(doc, { x, y, w, h, titulo, subtitulo, pillTex
   dibujarTarjetaBase(doc, x, y, w, h)
 
   // Título y subtítulo
-  doc.setFontSize(10)
+  doc.setFontSize(12.5)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.guinda)
-  doc.text(titulo, x + 5, y + 7.5)
+  doc.text(titulo, x + 5, y + 8.2)
 
-  doc.setFontSize(7.2)
+  doc.setFontSize(9)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
-  doc.text(subtitulo, x + 5, y + 11.8)
+  doc.text(subtitulo, x + 5, y + 13.2)
 
   // Pill identificadora en la esquina superior derecha
   if (pillTexto) {
-    doc.setFontSize(7.2)
+    doc.setFontSize(9.2)
     doc.setFont(undefined, 'bold')
-    const pw = doc.getTextWidth(pillTexto) + 7
+    const pw = doc.getTextWidth(pillTexto) + 9
     const px = x + w - pw - 5
     doc.setFillColor(...colorBarra)
-    doc.roundedRect(px, y + 4, pw, 5.8, 1.5, 1.5, 'F')
+    doc.roundedRect(px, y + 3.8, pw, 6.8, 1.8, 1.8, 'F')
     doc.setTextColor(255, 255, 255)
-    doc.text(pillTexto, px + pw / 2, y + 7.9, { align: 'center' })
+    doc.text(pillTexto, px + pw / 2, y + 8.3, { align: 'center' })
   }
 
   const lista = Array.isArray(items) ? items.slice(0, 5) : []
   if (lista.length === 0) {
-    doc.setFontSize(8.5)
+    doc.setFontSize(10.5)
     doc.setFont(undefined, 'normal')
     doc.setTextColor(...C.grisMuted)
     doc.text(textoVacio || 'Sin registros en este periodo.', x + w / 2, y + h / 2 + 5, { align: 'center' })
@@ -502,8 +515,8 @@ function dibujarTarjetaUbicaciones(doc, { x, y, w, h, titulo, subtitulo, pillTex
   }
 
   const maxCant = Math.max(...lista.map(it => Number(it.cantidad) || 0), 1)
-  const startY = y + 19.5
-  const availH = h - 24
+  const startY = y + 22.5
+  const availH = h - 25.5
   const rowStep = Math.min(13.2, availH / Math.max(lista.length, 1))
   const barX = x + 5
   const barW = w - 10
@@ -513,28 +526,28 @@ function dibujarTarjetaUbicaciones(doc, { x, y, w, h, titulo, subtitulo, pillTex
     const cant = Number(item.cantidad) || 0
     const etiquetaCant = `${cant} ${cant === 1 ? 'reporte' : 'reportes'}`
 
-    doc.setFontSize(7.8)
+    doc.setFontSize(10)
     doc.setFont(undefined, 'bold')
     doc.setTextColor(...colorBarra)
     const cantW = doc.getTextWidth(etiquetaCant)
     doc.text(etiquetaCant, barX + barW, ry, { align: 'right' })
 
-    doc.setFontSize(8)
+    doc.setFontSize(10)
     doc.setFont(undefined, 'bold')
     doc.setTextColor(...C.grisOscuro)
     const nombreRecortado = truncarTexto(doc, item.nombre || 'Sin especificar', barW - cantW - 4)
     doc.text(nombreRecortado, barX, ry)
 
     // Barra de fondo
-    const by = ry + 2.2
-    const bh = 2.6
+    const by = ry + 2.5
+    const bh = 3.2
     doc.setFillColor(...C.grisTrack)
-    doc.roundedRect(barX, by, barW, bh, 1.3, 1.3, 'F')
+    doc.roundedRect(barX, by, barW, bh, 1.6, 1.6, 'F')
 
     // Barra de valor
     const fillW = Math.max(barW * 0.08, (cant / maxCant) * barW)
     doc.setFillColor(...colorBarra)
-    doc.roundedRect(barX, by, fillW, bh, 1.3, 1.3, 'F')
+    doc.roundedRect(barX, by, fillW, bh, 1.6, 1.6, 'F')
   })
 }
 
@@ -547,7 +560,7 @@ function dibujarTarjetaUbicaciones(doc, { x, y, w, h, titulo, subtitulo, pillTex
 export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
   const doc = new jsPDF('landscape', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -607,167 +620,167 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
   // HOJA 1: ENCABEZADO + 3 KPIs + FLUJO SANKEY + INCIDENCIAS MÁS FRECUENTES
   // =========================================================================
   doc.setFillColor(...C.fondoPagina)
-  doc.rect(0, 4.3, pageWidth, pageHeight - 12.5, 'F')
+  doc.rect(0, 4.3, pageWidth, pageHeight - 13.2, 'F')
 
   // 1. Encabezado compacto institucional
-  const headY = 7.5
-  const headH = 20.5
+  const headY = 7.0
+  const headH = 21.5
   dibujarTarjetaBase(doc, margin, headY, contentW, headH)
   doc.setFillColor(...C.guinda)
   doc.rect(margin, headY + 1.5, 1.7, headH - 3, 'F')
 
   if (logoSitrach) {
-    const lh = 13.5
+    const lh = 14.5
     const lw = (logoSitrach.width / logoSitrach.height) * lh
     doc.addImage(logoSitrach, 'PNG', margin + 5, headY + (headH - lh) / 2, lw, lh)
   }
   if (logoHidalgo) {
-    const eh = 14.5
+    const eh = 15.5
     const ew = (logoHidalgo.width / logoHidalgo.height) * eh
     doc.addImage(logoHidalgo, 'PNG', margin + contentW - ew - 5, headY + (headH - eh) / 2, ew, eh)
   }
 
   doc.setTextColor(...C.guinda)
-  doc.setFontSize(12.2)
+  doc.setFontSize(14.8)
   doc.setFont(undefined, 'bold')
-  doc.text(tituloPorModulo[modulo] || tituloPorModulo.todos, pageWidth / 2, headY + 8.8, { align: 'center' })
+  doc.text(tituloPorModulo[modulo] || tituloPorModulo.todos, pageWidth / 2, headY + 8.4, { align: 'center' })
 
   doc.setTextColor(...C.grisTexto)
-  doc.setFontSize(8.2)
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.text(`Periodo: ${periodoTexto}`, pageWidth / 2, headY + 13.8, { align: 'center' })
 
   doc.setTextColor(...C.grisMuted)
-  doc.setFontSize(7.1)
+  doc.setFontSize(8.5)
   doc.setFont(undefined, 'normal')
-  doc.text(`Sistema Inteligente de Tránsito, Resguardo y Automatización de Control de Hidalgo  ·  Generado: ${fechaHoy} ${horaHoy} hrs`, pageWidth / 2, headY + 18, { align: 'center' })
+  doc.text(`Sistema Inteligente de Tránsito, Resguardo y Automatización de Control de Hidalgo  ·  Generado: ${fechaHoy} ${horaHoy} hrs`, pageWidth / 2, headY + 18.6, { align: 'center' })
 
   // 2. Fila de 3 Tarjetas KPI (Tasa de resolución | Tiempo de resolución | Primera respuesta)
-  const kpiY = 31.8
-  const kpiH = 33
+  const kpiY = 31.5
+  const kpiH = 35.5
   const kpiGap = 5
   const kpiW = (contentW - kpiGap * 2) / 3
 
   // KPI 1: Tasa de resolución
   const x1 = margin
   dibujarTarjetaBase(doc, x1, kpiY, kpiW, kpiH)
-  doc.setFontSize(8.2)
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisMuted)
-  doc.text('Tasa de resolución', x1 + 5, kpiY + 7.2)
+  doc.text('Tasa de resolución', x1 + 4.5, kpiY + 7.8)
 
-  doc.setFontSize(20)
+  doc.setFontSize(24)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisOscuro)
   const totStr = String(totales.total)
-  doc.text(totStr, x1 + 5, kpiY + 19.2)
+  doc.text(totStr, x1 + 4.5, kpiY + 20.5)
   const totW = doc.getTextWidth(totStr)
 
-  doc.setFontSize(8.5)
+  doc.setFontSize(9.8)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
-  doc.text('reportes totales', x1 + 6.8 + totW, kpiY + 19)
+  doc.text('reportes totales', x1 + 6.3 + totW, kpiY + 20.2)
 
-  doc.setFontSize(7.4)
+  doc.setFontSize(9)
   doc.setTextColor(...C.grisTexto)
   doc.text(
     `${totales.resueltos} resueltos · ${totales.en_proceso} proceso · ${totales.abiertos} pendientes`,
-    x1 + 5,
-    kpiY + 27
+    x1 + 4.5,
+    kpiY + 30.2
   )
 
   // Porcentaje + mini gráfica de tendencia a la derecha
-  doc.setFontSize(16.5)
+  doc.setFontSize(19)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.verdeOscuro)
-  doc.text(`${kpis.tasaResolucion}%`, x1 + kpiW - 5, kpiY + 16.5, { align: 'right' })
-  dibujarMiniTendencia(doc, stats?.por_mes || [], x1 + kpiW - 24, kpiY + 20.5, 19, 7.5)
+  doc.text(`${kpis.tasaResolucion}%`, x1 + kpiW - 4.5, kpiY + 15.2, { align: 'right' })
+  dibujarMiniTendencia(doc, stats?.por_mes || [], x1 + kpiW - 21, kpiY + 18.2, 16.5, 5.5)
 
   // KPI 2: Tiempo de resolución
   const x2 = margin + kpiW + kpiGap
   dibujarTarjetaBase(doc, x2, kpiY, kpiW, kpiH)
-  doc.setFontSize(8.2)
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisMuted)
-  doc.text('Tiempo de resolución', x2 + 5, kpiY + 7.2)
+  doc.text('Tiempo de resolución', x2 + 4.5, kpiY + 7.8)
 
   // Ícono circular sutil de reloj
   doc.setDrawColor(...C.guinda)
-  doc.setLineWidth(0.45)
-  doc.circle(x2 + kpiW - 7.5, kpiY + 6.5, 2.5, 'S')
-  doc.line(x2 + kpiW - 7.5, kpiY + 5, x2 + kpiW - 7.5, kpiY + 6.6)
-  doc.line(x2 + kpiW - 7.5, kpiY + 6.6, x2 + kpiW - 6.3, kpiY + 7.2)
+  doc.setLineWidth(0.5)
+  doc.circle(x2 + kpiW - 7.5, kpiY + 6.8, 2.7, 'S')
+  doc.line(x2 + kpiW - 7.5, kpiY + 5.1, x2 + kpiW - 7.5, kpiY + 6.9)
+  doc.line(x2 + kpiW - 7.5, kpiY + 6.9, x2 + kpiW - 6.1, kpiY + 7.6)
 
-  doc.setFontSize(20)
+  doc.setFontSize(24)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisOscuro)
-  doc.text(mttrFmt.valor, x2 + 5, kpiY + 19.2)
+  doc.text(mttrFmt.valor, x2 + 4.5, kpiY + 20.5)
   const mttrValW = doc.getTextWidth(mttrFmt.valor)
 
-  doc.setFontSize(10.5)
+  doc.setFontSize(12.5)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisMuted)
-  doc.text(mttrFmt.unidad, x2 + 6.8 + mttrValW, kpiY + 19.1)
+  doc.text(mttrFmt.unidad, x2 + 6.5 + mttrValW, kpiY + 20.3)
 
-  doc.setFontSize(7.5)
+  doc.setFontSize(9.2)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
   doc.text(
-    slaEsHabil ? 'Horario hábil L–V (9:00–17:00)' : 'Desde registro hasta resolución',
-    x2 + 5,
-    kpiY + 27
+    'Desde registro hasta resolución',
+    x2 + 4.5,
+    kpiY + 30.2
   )
 
   // KPI 3: Primera respuesta
   const x3 = margin + (kpiW + kpiGap) * 2
   dibujarTarjetaBase(doc, x3, kpiY, kpiW, kpiH)
-  doc.setFontSize(8.2)
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisMuted)
-  doc.text('Primera respuesta', x3 + 5, kpiY + 7.2)
+  doc.text('Primera respuesta', x3 + 4.5, kpiY + 7.8)
 
   // Ícono circular sutil de cronómetro
   doc.setDrawColor(...C.doradoOscuro)
-  doc.setLineWidth(0.45)
-  doc.circle(x3 + kpiW - 7.5, kpiY + 6.7, 2.4, 'S')
-  doc.line(x3 + kpiW - 8.4, kpiY + 3.6, x3 + kpiW - 6.6, kpiY + 3.6)
-  doc.line(x3 + kpiW - 7.5, kpiY + 5.2, x3 + kpiW - 7.5, kpiY + 6.8)
+  doc.setLineWidth(0.5)
+  doc.circle(x3 + kpiW - 7.5, kpiY + 7.0, 2.6, 'S')
+  doc.line(x3 + kpiW - 8.5, kpiY + 3.6, x3 + kpiW - 6.5, kpiY + 3.6)
+  doc.line(x3 + kpiW - 7.5, kpiY + 5.3, x3 + kpiW - 7.5, kpiY + 7.1)
 
-  doc.setFontSize(20)
+  doc.setFontSize(24)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisOscuro)
-  doc.text(primeraRespFmt.valor, x3 + 5, kpiY + 19.2)
+  doc.text(primeraRespFmt.valor, x3 + 4.5, kpiY + 20.5)
   const prValW = doc.getTextWidth(primeraRespFmt.valor)
 
-  doc.setFontSize(10.5)
+  doc.setFontSize(12.5)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisMuted)
-  doc.text(primeraRespFmt.unidad, x3 + 6.8 + prValW, kpiY + 19.1)
+  doc.text(primeraRespFmt.unidad, x3 + 6.5 + prValW, kpiY + 20.3)
 
-  doc.setFontSize(7.5)
+  doc.setFontSize(9.2)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
   doc.text(
-    slaEsHabil ? 'Horario hábil L–V (9:00–17:00)' : 'Desde registro hasta atención inicial',
-    x3 + 5,
-    kpiY + 27
+    'Desde registro hasta atención inicial',
+    x3 + 4.5,
+    kpiY + 30.2
   )
 
   // 3. Bloque Principal: Flujo de reportes (Sankey) + Incidencias más frecuentes
-  const mainY = 69.5
+  const mainY = 70.5
   const mainH = 132.5
   const colGap = 5
-  const sankeyCardW = 146
+  const sankeyCardW = 144
   const incCardW = contentW - sankeyCardW - colGap
 
   // Izquierda: Flujo de reportes (Sankey)
   dibujarTarjetaBase(doc, margin, mainY, sankeyCardW, mainH)
-  doc.setFontSize(10.5)
+  doc.setFontSize(13)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.guinda)
-  doc.text('Flujo de reportes', margin + 5, mainY + 8)
+  doc.text('Flujo de reportes', margin + 5, mainY + 8.8)
 
-  doc.setFontSize(7.4)
+  doc.setFontSize(9.2)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
   doc.text(
@@ -775,19 +788,19 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
       ? 'Distribución por módulo, prioridad y estatus actual'
       : 'Distribución por categoría, prioridad y estatus actual',
     margin + 5,
-    mainY + 12.5
+    mainY + 14.2
   )
 
-  doc.setFontSize(8.2)
+  doc.setFontSize(10.5)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.grisTexto)
-  doc.text(`${totales.total} ${totales.total === 1 ? 'reporte' : 'reportes'}`, margin + sankeyCardW - 5, mainY + 8.5, { align: 'right' })
+  doc.text(`${totales.total} ${totales.total === 1 ? 'reporte' : 'reportes'}`, margin + sankeyCardW - 5, mainY + 8.8, { align: 'right' })
 
   const sankeyImg = renderSankeyCanvasBase64(stats?.flujoSankey, totales.total)
   if (sankeyImg) {
-    const ratio = 680 / 310
-    const availW = sankeyCardW - 8
-    const availH = mainH - 22
+    const ratio = 640 / 445
+    const availW = sankeyCardW - 6
+    const availH = mainH - 21
     let iw = availW
     let ih = iw / ratio
     if (ih > availH) {
@@ -795,10 +808,10 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
       iw = ih * ratio
     }
     const ix = margin + (sankeyCardW - iw) / 2
-    const iy = mainY + 17 + (availH - ih) / 2
+    const iy = mainY + 17.5 + (availH - ih) / 2
     doc.addImage(sankeyImg, 'PNG', ix, iy, iw, ih)
   } else {
-    doc.setFontSize(9)
+    doc.setFontSize(11)
     doc.setTextColor(...C.grisMuted)
     doc.text('Sin reportes registrados en este periodo.', margin + sankeyCardW / 2, mainY + mainH / 2 + 4, { align: 'center' })
   }
@@ -806,25 +819,25 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
   // Derecha: Incidencias más frecuentes (Top 5)
   const incX = margin + sankeyCardW + colGap
   dibujarTarjetaBase(doc, incX, mainY, incCardW, mainH)
-  doc.setFontSize(10.5)
+  doc.setFontSize(13)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.guinda)
-  doc.text('Incidencias más frecuentes', incX + 5, mainY + 8)
+  doc.text('Incidencias más frecuentes', incX + 5, mainY + 8.8)
 
-  doc.setFontSize(7.4)
+  doc.setFontSize(9.2)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
-  doc.text('Top 5 categorías y tipos de falla registrados', incX + 5, mainY + 12.5)
+  doc.text('Top 5 categorías y tipos de falla registrados', incX + 5, mainY + 14.2)
 
   const topInc = Array.isArray(stats?.topIncidencias) ? stats.topIncidencias.slice(0, 5) : []
   if (topInc.length === 0) {
-    doc.setFontSize(9)
+    doc.setFontSize(11)
     doc.setTextColor(...C.grisMuted)
     doc.text('Sin incidencias registradas en este periodo.', incX + incCardW / 2, mainY + mainH / 2 + 4, { align: 'center' })
   } else {
     const maxInc = Math.max(...topInc.map(it => Number(it.cantidad) || 0), 1)
-    const incStartY = mainY + 24
-    const incStep = 21.5
+    const incStartY = mainY + 26.5
+    const incStep = 21.0
     const bX = incX + 5
     const bW = incCardW - 10
 
@@ -838,14 +851,14 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
 
       // Derecha: cantidad y porcentaje
       const rightTxt = `${cant} (${pct}%)`
-      doc.setFontSize(8.4)
+      doc.setFontSize(10.8)
       doc.setFont(undefined, 'bold')
       doc.setTextColor(...C.grisOscuro)
       const rightW = doc.getTextWidth(rightTxt)
       doc.text(rightTxt, bX + bW, iy, { align: 'right' })
 
       // Izquierda: # + nombre + (módulo)
-      doc.setFontSize(8.3)
+      doc.setFontSize(10.6)
       doc.setFont(undefined, 'bold')
       doc.setTextColor(...C.grisMuted)
       const numStr = `${idx + 1}. `
@@ -859,14 +872,14 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
       doc.text(nomTrunc, bX + numW, iy)
 
       // Barra horizontal gruesa redondeada
-      const barY = iy + 3.4
-      const barH = 3.2
+      const barY = iy + 3.8
+      const barH = 4.2
       doc.setFillColor(...C.grisTrack)
-      doc.roundedRect(bX, barY, bW, barH, 1.6, 1.6, 'F')
+      doc.roundedRect(bX, barY, bW, barH, 2.1, 2.1, 'F')
 
       const fillW = Math.max(bW * 0.08, (cant / maxInc) * bW)
       doc.setFillColor(...(item.modulo === 'Semáforos' ? C.dorado : C.guinda))
-      doc.roundedRect(bX, barY, fillW, barH, 1.6, 1.6, 'F')
+      doc.roundedRect(bX, barY, fillW, barH, 2.1, 2.1, 'F')
     })
   }
 
@@ -875,88 +888,96 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
   // =========================================================================
   doc.addPage('letter', 'landscape')
   doc.setFillColor(...C.fondoPagina)
-  doc.rect(0, 4.3, pageWidth, pageHeight - 12.5, 'F')
+  doc.rect(0, 4.3, pageWidth, pageHeight - 13.2, 'F')
 
   // Mini encabezado página 2
-  const p2HeadY = 7.5
-  const p2HeadH = 10.5
+  const p2HeadY = 7.0
+  const p2HeadH = 12.0
   dibujarTarjetaBase(doc, margin, p2HeadY, contentW, p2HeadH)
   doc.setFillColor(...C.guinda)
   doc.rect(margin, p2HeadY + 1.2, 1.5, p2HeadH - 2.4, 'F')
 
-  doc.setFontSize(8.8)
-  doc.setFont(undefined, 'bold')
-  doc.setTextColor(...C.guinda)
-  doc.text(`${tituloPorModulo[modulo] || tituloPorModulo.todos} — CUMPLIMIENTO Y UBICACIONES`, margin + 5, p2HeadY + 6.7)
-
-  doc.setFontSize(8)
+  doc.setFontSize(9.5)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
-  doc.text(`Periodo: ${periodoTexto}`, margin + contentW - 5, p2HeadY + 6.7, { align: 'right' })
+  const periodoP2Txt = `Periodo: ${periodoTexto}`
+  const periodoP2W = doc.getTextWidth(periodoP2Txt)
+  doc.text(periodoP2Txt, margin + contentW - 5, p2HeadY + 7.7, { align: 'right' })
+
+  doc.setFontSize(11)
+  doc.setFont(undefined, 'bold')
+  doc.setTextColor(...C.guinda)
+  const tituloP2 = truncarTexto(
+    doc,
+    `${tituloPorModulo[modulo] || tituloPorModulo.todos} — CUMPLIMIENTO Y UBICACIONES`,
+    contentW - periodoP2W - 14
+  )
+  doc.text(tituloP2, margin + 5, p2HeadY + 7.7)
 
   // Fila Superior Hoja 2: Velocímetro de Cumplimiento (izq) + Reportes por módulo (der)
-  const top2Y = 21.5
-  const top2H = 90
+  const top2Y = 22.0
+  const top2H = 91.5
   const halfW = (contentW - colGap) / 2
 
   // Izquierda: Velocímetro de Cumplimiento de tiempo (SIN detalles/folios fuera de tiempo)
   dibujarTarjetaBase(doc, margin, top2Y, halfW, top2H)
-  doc.setFontSize(10.2)
+  doc.setFontSize(12.6)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.guinda)
-  doc.text(`Cumplimiento de tiempo de respuesta (${etiquetaSlaLarga})`, margin + 5, top2Y + 7.5)
+  const tituloSla = truncarTexto(doc, `Cumplimiento de tiempo de respuesta (${etiquetaSlaLarga})`, halfW - 10)
+  doc.text(tituloSla, margin + 5, top2Y + 8.4)
 
   const gaugeImg = renderGaugeCanvasBase64(
     kpis.cumplimientoSla,
     `Atendidos en menos de ${etiquetaSlaLarga}`
   )
-  const gaugeW = 88
-  const gaugeH = gaugeW * (225 / 420) // ~47.1 mm
-  doc.addImage(gaugeImg, 'PNG', margin + (halfW - gaugeW) / 2, top2Y + 13.5, gaugeW, gaugeH)
+  const gaugeW = 96
+  const gaugeH = gaugeW * (240 / 440) // ~52.4 mm
+  doc.addImage(gaugeImg, 'PNG', margin + (halfW - gaugeW) / 2, top2Y + 11.2, gaugeW, gaugeH)
 
   // Dos cajas limpias: En tiempo y Fuera de tiempo (SIN listado de folios ni "Ver folio(s)")
-  const boxY = top2Y + 65.5
-  const boxH = 19.5
+  const boxY = top2Y + 66.0
+  const boxH = 21.5
   const boxGap = 5
-  const boxW = (halfW - 18 - boxGap) / 2
-  const boxX1 = margin + 9
+  const boxW = (halfW - 14 - boxGap) / 2
+  const boxX1 = margin + 7
   const boxX2 = boxX1 + boxW + boxGap
 
   // Caja En tiempo
   doc.setFillColor(...C.verdeFondo)
   doc.setDrawColor(...C.verdeBorde)
   doc.setLineWidth(0.35)
-  doc.roundedRect(boxX1, boxY, boxW, boxH, 2, 2, 'FD')
-  doc.setFontSize(7.8)
+  doc.roundedRect(boxX1, boxY, boxW, boxH, 2.2, 2.2, 'FD')
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.verdeOscuro)
-  doc.text(`En tiempo (<= ${etiquetaSlaCorta})`, boxX1 + boxW / 2, boxY + 6.5, { align: 'center' })
-  doc.setFontSize(16)
-  doc.text(String(kpis.slaDentro || 0), boxX1 + boxW / 2, boxY + 15.2, { align: 'center' })
+  doc.text(`En tiempo (<= ${etiquetaSlaCorta})`, boxX1 + boxW / 2, boxY + 7.2, { align: 'center' })
+  doc.setFontSize(21)
+  doc.text(String(kpis.slaDentro || 0), boxX1 + boxW / 2, boxY + 17.2, { align: 'center' })
 
   // Caja Fuera de tiempo
   doc.setFillColor(...C.rojoFondo)
   doc.setDrawColor(...C.rojoBorde)
-  doc.roundedRect(boxX2, boxY, boxW, boxH, 2, 2, 'FD')
-  doc.setFontSize(7.8)
+  doc.roundedRect(boxX2, boxY, boxW, boxH, 2.2, 2.2, 'FD')
+  doc.setFontSize(10.2)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.rojo)
-  doc.text('Fuera de tiempo', boxX2 + boxW / 2, boxY + 6.5, { align: 'center' })
-  doc.setFontSize(16)
-  doc.text(String(kpis.slaFuera || 0), boxX2 + boxW / 2, boxY + 15.2, { align: 'center' })
+  doc.text('Fuera de tiempo', boxX2 + boxW / 2, boxY + 7.2, { align: 'center' })
+  doc.setFontSize(21)
+  doc.text(String(kpis.slaFuera || 0), boxX2 + boxW / 2, boxY + 17.2, { align: 'center' })
 
   // Derecha: Reportes por módulo (Tecnológicos, Red Semafórica, Infraestructura)
   const modX = margin + halfW + colGap
   dibujarTarjetaBase(doc, modX, top2Y, halfW, top2H)
-  doc.setFontSize(10.2)
+  doc.setFontSize(12.6)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...C.guinda)
-  doc.text('Reportes por módulo', modX + 5, top2Y + 7.5)
+  doc.text('Reportes por módulo', modX + 5, top2Y + 8.2)
 
-  doc.setFontSize(7.2)
+  doc.setFontSize(9)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(...C.grisMuted)
-  doc.text('Desglose de estatus por área de atención', modX + 5, top2Y + 11.8)
+  doc.text('Desglose de estatus por área de atención', modX + 5, top2Y + 13.0)
 
   const oficina = stats?.oficina || { total: 0, resuelto: 0, en_proceso: 0, abierto: 0 }
   const semaforo = stats?.semaforo || { total: 0, resuelto: 0, en_proceso: 0, abierto: 0 }
@@ -985,8 +1006,8 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
 
   const modCardW = halfW - 10
   const modCardH = 22.5
-  const modGapY = 3.2
-  const modStartY = top2Y + 16.5
+  const modGapY = 2.4
+  const modStartY = top2Y + 16.2
 
   modulosLista.forEach((m, idx) => {
     const my = modStartY + idx * (modCardH + modGapY)
@@ -998,15 +1019,15 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
     doc.roundedRect(mx, my, modCardW, modCardH, 2, 2, 'FD')
 
     // Título y subtítulo del módulo
-    doc.setFontSize(8.6)
+    doc.setFontSize(10.8)
     doc.setFont(undefined, 'bold')
     doc.setTextColor(...C.grisOscuro)
     doc.text(m.titulo, mx + 4, my + 5.8)
 
-    doc.setFontSize(7)
+    doc.setFontSize(8.8)
     doc.setFont(undefined, 'normal')
     doc.setTextColor(...C.grisMuted)
-    doc.text(m.subtitulo, mx + 4, my + 9.6)
+    doc.text(m.subtitulo, mx + 4, my + 10.1)
 
     // Total a la derecha
     const totalM = Number(m.datos.total) || 0
@@ -1014,19 +1035,19 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
     const procM = Number(m.datos.en_proceso) || 0
     const pendM = Number(m.datos.abierto) || 0
 
-    doc.setFontSize(12.5)
+    doc.setFontSize(16.5)
     doc.setFont(undefined, 'bold')
     doc.setTextColor(...m.colorNumero)
-    doc.text(String(totalM), mx + modCardW - 4, my + 7.8, { align: 'right' })
+    doc.text(String(totalM), mx + modCardW - 4, my + 8.6, { align: 'right' })
 
     // Barra segmentada tricolor
     const segX = mx + 4
     const segY = my + 12.6
     const segW = modCardW - 8
-    const segH = 2.6
+    const segH = 3.0
 
     doc.setFillColor(...C.grisTrack)
-    doc.roundedRect(segX, segY, segW, segH, 1.3, 1.3, 'F')
+    doc.roundedRect(segX, segY, segW, segH, 1.5, 1.5, 'F')
 
     if (totalM > 0) {
       let curX = segX
@@ -1040,7 +1061,7 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
         const sw = (seg.val / totalM) * segW
         doc.setFillColor(...seg.color)
         if (segmentos.length === 1) {
-          doc.roundedRect(curX, segY, sw, segH, 1.3, 1.3, 'F')
+          doc.roundedRect(curX, segY, sw, segH, 1.5, 1.5, 'F')
         } else {
           doc.rect(curX, segY, sw, segH, 'F')
         }
@@ -1053,17 +1074,17 @@ export async function generarReporteVisualEstadisticasPDF(stats, meta = {}) {
     }
 
     // Contadores inferiores
-    doc.setFontSize(7.1)
+    doc.setFontSize(9)
     doc.setFont(undefined, 'normal')
     doc.setTextColor(...C.grisTexto)
-    doc.text(`Resueltos: ${resM}`, segX, my + 19.6)
-    doc.text(`Proceso: ${procM}`, segX + segW / 2, my + 19.6, { align: 'center' })
-    doc.text(`Pendientes: ${pendM}`, segX + segW, my + 19.6, { align: 'right' })
+    doc.text(`Resueltos: ${resM}`, segX, my + 20.2)
+    doc.text(`Proceso: ${procM}`, segX + segW / 2, my + 20.2, { align: 'center' })
+    doc.text(`Pendientes: ${pendM}`, segX + segW, my + 20.2, { align: 'right' })
   })
 
   // Fila Inferior Hoja 2: AMBAS ubicaciones lado a lado -> Áreas (izq) y Cruceros (der)
-  const bot2Y = 115.5
-  const bot2H = 87
+  const bot2Y = 116.5
+  const bot2H = 87.0
 
   const areasLista = Array.isArray(stats?.topAreas) && stats.topAreas.length > 0
     ? stats.topAreas

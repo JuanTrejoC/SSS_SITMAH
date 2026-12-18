@@ -263,6 +263,13 @@ export default function DashboardInfraestructura() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, ordenAscendente])
 
+  useEffect(() => {
+    const onSincronizado = () => cargarReportes()
+    window.addEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    return () => window.removeEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, ordenAscendente])
+
   const asignarPieza = async () => {
     if (!componenteSeleccionado) {
       Swal.fire('Atención', 'Seleccione un componente o refacción', 'warning')

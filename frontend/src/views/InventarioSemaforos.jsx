@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import logoSitrachSrc from '../assets/logoSSS.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
+import { leerVedaElectoralCacheada } from '../utils/temaGlobal'
 import { API_BASE_URL } from '../config'
 import { useAuth } from '../context/AuthContext'
 import { mostrarAlertaError, verificarConexion } from '../utils/conexionUtils'
@@ -2941,7 +2942,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 
@@ -3520,7 +3521,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 
@@ -3753,7 +3754,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 

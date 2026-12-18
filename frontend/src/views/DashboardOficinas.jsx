@@ -279,6 +279,13 @@ export default function DashboardOficinas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
+  useEffect(() => {
+    const onSincronizado = () => cargarReportes()
+    window.addEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    return () => window.removeEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
+
     ;
 
   const asignarPieza = async () => {

@@ -6,6 +6,7 @@ import logoSitrachSrc from '../assets/logoSSS_hd.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { obtenerRangoSemanaTexto } from './dateUtils'
 import { formatearNombrePorApellido } from './formatoNombre'
+import { leerVedaElectoralCacheada } from './temaGlobal'
 import { abrirVistaPreviaPdf } from './visorPdf'
 
 /**
@@ -724,7 +725,7 @@ async function dibujarSeccionGraficaEstatus(doc, startY, reportes, tituloSeccion
 export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -882,7 +883,7 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
 export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -1057,7 +1058,7 @@ export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
 export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -1215,7 +1216,7 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
 export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOficina = [], reportesSemaforo = [], meta = {} }) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -1383,7 +1384,7 @@ export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOfici
 export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 

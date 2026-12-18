@@ -1228,13 +1228,6 @@ export default function Estadisticas() {
                   <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
                     Tasa de resolución
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaTasa}
-                      sufijo=" pts"
-                      etiqueta={comparativa.etiquetaAnterior}
-                    />
-                  )}
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                   <div>
@@ -1273,17 +1266,9 @@ export default function Estadisticas() {
                   {mttrFmt.valor} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{mttrFmt.unidad}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
-                  <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= slaMetaHoras ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
-                    {kpis.mttrHoras <= slaMetaHoras ? `Dentro de meta (≤ ${etiquetaSlaLarga})` : `Por encima de ${etiquetaSlaLarga}`}
+                  <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
+                    Desde registro hasta resolución
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaMttr}
-                      sufijo="h"
-                      etiqueta={comparativa.etiquetaAnterior}
-                      invertirColor
-                    />
-                  )}
                 </div>
               </div>
 
@@ -1300,15 +1285,8 @@ export default function Estadisticas() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                   <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
-                    {slaEsHabil ? 'Horario hábil L–V (9:00–17:00)' : 'Desde registro hasta atención inicial'}
+                    Desde registro hasta atención inicial
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaTotal}
-                      sufijo=" rep."
-                      etiqueta={comparativa.etiquetaAnterior}
-                    />
-                  )}
                 </div>
               </div>
 
@@ -1365,15 +1343,6 @@ export default function Estadisticas() {
                     {sinFirmaCount > 0 && (
                       <div style={{ marginTop: '0.35rem', fontSize: '0.73rem', fontWeight: 700, color: COLORS.doradoOscuro, textDecoration: 'underline' }}>
                         {soloSinFirma ? 'Quitar filtro sin firma' : `Ver ${sinFirmaCount} resuelto${sinFirmaCount === 1 ? '' : 's'} sin firma`}
-                      </div>
-                    )}
-                    {comparativa.tieneComparativa && (
-                      <div style={{ marginTop: '0.35rem' }}>
-                        <DeltaBadge
-                          valor={comparativa.deltaFirma}
-                          sufijo=" pts"
-                          etiqueta={comparativa.etiquetaAnterior}
-                        />
                       </div>
                     )}
                   </div>

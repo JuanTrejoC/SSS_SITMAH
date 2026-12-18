@@ -16,6 +16,11 @@ export function abrirVistaPreviaPdf(doc, nombreArchivo = 'Documento_SITRACH.pdf'
     : `${nombreArchivo}.pdf`;
 
   try {
+    if (typeof doc.setProperties === 'function') {
+      doc.setProperties({
+        title: titulo || nombreFinal.replace(/\.pdf$/i, '').replace(/_/g, ' ')
+      });
+    }
     const blob = doc.output('blob');
     abrirVistaPreviaPdfBlob(blob, nombreFinal, titulo);
   } catch (err) {

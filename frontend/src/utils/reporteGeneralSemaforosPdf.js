@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable'
 import logoSitrachSrc from '../assets/logoSSS.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { abrirVistaPreviaPdf } from './visorPdf'
+import { leerVedaElectoralCacheada } from './temaGlobal'
 
 const VINO = [105, 27, 49]
 const DORADO = [188, 149, 91]
@@ -780,7 +781,7 @@ export const generarReporteGeneralSemaforosPDF = async ({
   const pageWidth = doc.internal.pageSize.getWidth()
 
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    cargarImagenBase64(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : cargarImagenBase64(logoSitrachSrc),
     cargarImagenBase64(escudoHidalgoSrc)
   ])
 

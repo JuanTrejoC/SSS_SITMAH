@@ -20,6 +20,7 @@ import { formatearNombrePorApellido } from '../utils/formatoNombre';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import logoSitrachSrc from '../assets/logoSSS.png';
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png';
+import { leerVedaElectoralCacheada } from '../utils/temaGlobal';
 
 const labelStyle = {
   display: 'block',
@@ -1094,7 +1095,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
       });
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImg(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
         loadImg(escudoHidalgoSrc)
       ]);
 

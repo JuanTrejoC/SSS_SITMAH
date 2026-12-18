@@ -2,12 +2,17 @@ import { useState, useEffect } from 'react'
 import {
   FaUsersCog, FaBuilding, FaMapMarkerAlt, FaTags,
   FaEnvelope, FaEdit, FaTrashAlt, FaToggleOff,
-  FaIdBadge, FaBus, FaTrafficLight, FaExclamationTriangle, FaLink, FaSitemap, FaTimes
+  FaIdBadge, FaBus, FaTrafficLight, FaExclamationTriangle, FaLink, FaSitemap, FaTimes, FaShieldAlt
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { formatearNombrePorApellido } from '../utils/formatoNombre'
+import {
+  leerVedaElectoralCacheada,
+  sincronizarTemaGlobal,
+  guardarVedaElectoralAdmin
+} from '../utils/temaGlobal'
 
 export default function ConfigAdmin() {
   const { user } = useAuth()
@@ -45,6 +50,56 @@ export default function ConfigAdmin() {
   const [todosLosCruceros, setTodosLosCruceros] = useState([])
   const [estacionSeleccionada, setEstacionSeleccionada] = useState(null)
   const [cargandoAsignaciones, setCargandoAsignaciones] = useState(false)
+
+  // Estado para Modo Veda Electoral (solo Escudo de Hidalgo en documentos PDF, Word y Excel)
+  const [modalVeda, setModalVeda] = useState(false)
+  const [vedaElectoral, setVedaElectoral] = useState(() => leerVedaElectoralCacheada())
+  const [guardandoVeda, setGuardandoVeda] = useState(false)
+
+  useEffect(() => {
+    sincronizarTemaGlobal().then((data) => {
+      if (data && typeof data.vedaElectoral === 'boolean') {
+        setVedaElectoral(data.vedaElectoral)
+      }
+    })
+    const onVedaChange = (e) => setVedaElectoral(Boolean(e.detail))
+    window.addEventListener('sitrach_veda_change', onVedaChange)
+    return () => window.removeEventListener('sitrach_veda_change', onVedaChange)
+  }, [])
+
+  useEffect(() => {
+    if (!modalVeda) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' || e.keyCode === 27) setModalVeda(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [modalVeda])
+
+  const cambiarVedaElectoral = async (nuevoEstado) => {
+    if (!user?.token || guardandoVeda || nuevoEstado === vedaElectoral) return
+    setGuardandoVeda(true)
+    try {
+      const res = await guardarVedaElectoralAdmin(nuevoEstado, user.token)
+      if (res.ok) {
+        setVedaElectoral(res.vedaElectoral)
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: res.vedaElectoral
+            ? 'Veda electoral activada en documentos'
+            : 'Veda electoral desactivada (logos oficiales completos)',
+          showConfirmButton: false,
+          timer: 2600
+        })
+      } else {
+        Swal.fire('Error', res.error || 'No se pudo actualizar la configuración', 'error')
+      }
+    } finally {
+      setGuardandoVeda(false)
+    }
+  }
 
   const opciones = [
     {
@@ -113,6 +168,14 @@ export default function ConfigAdmin() {
       icono: <FaLink size={28} />,
       titulo: 'Asignar Cruceros',
       descripcion: 'Vincular cruceros semafóricos a estaciones de Tuzobus.'
+    },
+    {
+      tipo: 'veda-electoral',
+      icono: <FaShieldAlt size={28} />,
+      titulo: 'Veda Electoral',
+      descripcion: 'Dejar únicamente el Escudo de Hidalgo en documentos PDF, Word y Excel.',
+      badgeEstado: vedaElectoral ? 'Activado' : 'Desactivado',
+      badgeActivo: vedaElectoral
     }
   ]
 
@@ -149,6 +212,10 @@ export default function ConfigAdmin() {
     }
     if (opcion.tipo === 'asignar-cruceros') {
       abrirModalAsignaciones()
+      return
+    }
+    if (opcion.tipo === 'veda-electoral') {
+      setModalVeda(true)
       return
     }
     setCatalogoSeleccionado(opcion.tipo)
@@ -546,9 +613,27 @@ export default function ConfigAdmin() {
               fontSize: '1.1rem',
               fontWeight: '600',
               color: '#000000',
-              margin: '0 0 0.5rem 0'
+              margin: '0 0 0.45rem 0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.45rem',
+              flexWrap: 'wrap'
             }}>
-              {item.titulo}
+              <span>{item.titulo}</span>
+              {item.badgeEstado && (
+                <span style={{
+                  fontSize: '0.7rem',
+                  fontWeight: '700',
+                  padding: '0.15rem 0.5rem',
+                  borderRadius: '999px',
+                  backgroundColor: item.badgeActivo ? '#FEF3C7' : '#F1F5F9',
+                  color: item.badgeActivo ? '#92400E' : '#64748B',
+                  border: item.badgeActivo ? '1px solid #FCD34D' : '1px solid #E2E8F0'
+                }}>
+                  {item.badgeEstado}
+                </span>
+              )}
             </h3>
 
             {/* DESCRIPCIÓN */}
@@ -1002,6 +1087,166 @@ export default function ConfigAdmin() {
               </div>
             )}
 
+          </div>
+        </div>
+      )}
+
+      {/* MODAL MODO VEDA ELECTORAL */}
+      {modalVeda && (
+        <div
+          onClick={() => setModalVeda(false)}
+          style={{
+            position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+            backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 2050, padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: 'white',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '520px',
+              boxShadow: '0 20px 35px -8px rgba(0,0,0,0.25)',
+              border: '1px solid #E2E8F0',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{
+              padding: '1.2rem 1.45rem',
+              borderBottom: '1px solid #E2E8F0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              backgroundColor: '#F8FAFC'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <FaShieldAlt size={18} style={{ color: '#691B31' }} />
+                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '700', color: '#1E293B' }}>
+                  Modo Veda Electoral (Documentos)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalVeda(false)}
+                style={{
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: 'white',
+                  borderRadius: '8px',
+                  width: '30px',
+                  height: '30px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#64748B'
+                }}
+              >
+                <FaTimes size={13} />
+              </button>
+            </div>
+
+            <div style={{ padding: '1.35rem 1.45rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+              <p style={{ margin: 0, fontSize: '0.88rem', color: '#475569', lineHeight: 1.55 }}>
+                Cuando está <strong>Activado</strong>, todos los documentos descargables (<strong>PDF, Word de resguardos y Excel</strong>) omiten el logo de SITMAH / SITRAC-H y muestran <strong>únicamente el Escudo de Armas del Estado de Hidalgo</strong>.
+              </p>
+
+              <div style={{
+                padding: '1rem 1.1rem',
+                borderRadius: '10px',
+                backgroundColor: vedaElectoral ? '#FFFBEB' : '#F8FAFC',
+                border: vedaElectoral ? '1.5px solid #FCD34D' : '1px solid #E2E8F0',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.8rem'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                  <span style={{ fontSize: '0.86rem', fontWeight: '700', color: '#1E293B' }}>
+                    Estado actual:
+                  </span>
+                  <span style={{
+                    fontSize: '0.8rem',
+                    fontWeight: '700',
+                    padding: '0.22rem 0.7rem',
+                    borderRadius: '999px',
+                    backgroundColor: vedaElectoral ? '#FEF3C7' : '#E2E8F0',
+                    color: vedaElectoral ? '#92400E' : '#475569'
+                  }}>
+                    {vedaElectoral ? 'Activado — Solo Escudo de Hidalgo' : 'Desactivado — Logos oficiales completos'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                  <button
+                    type="button"
+                    disabled={guardandoVeda}
+                    onClick={() => cambiarVedaElectoral(true)}
+                    style={{
+                      padding: '0.68rem 1rem',
+                      borderRadius: '8px',
+                      border: vedaElectoral ? '2px solid #691B31' : '1.5px solid #CBD5E1',
+                      backgroundColor: vedaElectoral ? '#691B31' : 'white',
+                      color: vedaElectoral ? 'white' : '#334155',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: guardandoVeda ? 'wait' : 'pointer',
+                      transition: 'all 0.15s'
+                    }}
+                  >
+                    Activado
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guardandoVeda}
+                    onClick={() => cambiarVedaElectoral(false)}
+                    style={{
+                      padding: '0.68rem 1rem',
+                      borderRadius: '8px',
+                      border: !vedaElectoral ? '2px solid #1E293B' : '1.5px solid #CBD5E1',
+                      backgroundColor: !vedaElectoral ? '#1E293B' : 'white',
+                      color: !vedaElectoral ? 'white' : '#334155',
+                      fontWeight: '700',
+                      fontSize: '0.9rem',
+                      cursor: guardandoVeda ? 'wait' : 'pointer',
+                      transition: 'all 0.15s'
+                    }}
+                  >
+                    Desactivado
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.78rem', color: '#64748B', lineHeight: 1.45 }}>
+                El cambio aplica de inmediato para todos los usuarios del sistema. Al finalizar el proceso electoral, selecciona <strong>Desactivado</strong> para restaurar todos tus logos oficiales.
+              </div>
+            </div>
+
+            <div style={{
+              padding: '0.85rem 1.45rem',
+              backgroundColor: '#F8FAFC',
+              borderTop: '1px solid #E2E8F0',
+              display: 'flex',
+              justifyContent: 'flex-end'
+            }}>
+              <button
+                type="button"
+                onClick={() => setModalVeda(false)}
+                style={{
+                  padding: '0.52rem 1.2rem',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: 'white',
+                  color: '#334155',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  fontSize: '0.86rem'
+                }}
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FaDownload, FaExternalLinkAlt, FaFilePdf, FaFileWord, FaTimes, FaTrashAlt } from 'react-icons/fa';
+import { FaDownload, FaExternalLinkAlt, FaFilePdf, FaFileWord, FaPrint, FaTimes, FaTrashAlt } from 'react-icons/fa';
 import { VISOR_PDF_EVENT } from '../utils/visorPdf';
 
 /**
@@ -16,6 +16,7 @@ export default function VisorPdfModal() {
   const urlActivaRef = useRef(null);
   const contenedorRef = useRef(null);
   const docxHostRef = useRef(null);
+  const iframeRef = useRef(null);
 
   const cerrarVisor = () => {
     setDocActual((prev) => {
@@ -163,6 +164,15 @@ export default function VisorPdfModal() {
     window.open(docActual.url, '_blank', 'noopener,noreferrer');
   };
 
+  const handleImprimir = () => {
+    try {
+      iframeRef.current?.contentWindow?.focus();
+      iframeRef.current?.contentWindow?.print();
+    } catch {
+      handleAbrirPestana();
+    }
+  };
+
   return (
     <div
       ref={contenedorRef}
@@ -305,27 +315,50 @@ export default function VisorPdfModal() {
             </button>
 
             {!esDocx && (
-              <button
-                type="button"
-                onClick={handleAbrirPestana}
-                title="Abrir en una pestaña nueva o imprimir"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.46rem 0.85rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.35)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer'
-                }}
-              >
-                <FaExternalLinkAlt size={12} />
-                Abrir en pestaña
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleImprimir}
+                  title="Imprimir PDF"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.46rem 0.85rem',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                    color: '#ffffff',
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <FaPrint size={12} />
+                  Imprimir
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAbrirPestana}
+                  title="Abrir en una pestaña nueva"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.46rem 0.85rem',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                    color: '#ffffff',
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <FaExternalLinkAlt size={12} />
+                  Abrir en pestaña
+                </button>
+              </>
             )}
 
             {docActual.onEliminar && (
@@ -426,7 +459,8 @@ export default function VisorPdfModal() {
         ) : (
           <div style={{ flex: 1, backgroundColor: '#525659', position: 'relative' }}>
             <iframe
-              src={docActual.url}
+              ref={iframeRef}
+              src={`${docActual.url}#toolbar=0&navpanes=0`}
               title={docActual.titulo}
               style={{
                 width: '100%',
