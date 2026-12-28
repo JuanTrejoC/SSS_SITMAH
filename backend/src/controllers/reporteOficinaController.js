@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 const { generarFolio } = require('../services/folioService');
 const { registrarHistorial, obtenerHistorial } = require('../services/historialService');
 const {
@@ -49,6 +50,35 @@ const includeDetalle = {
   equiposAsignados: { include: { equipoNuevo: true, equipoViejo: true } },
 };
 
+// En el listado omitimos firmaSatisfaccion (LongText PNG en Base64) para reducir la respuesta de ~15 MB a ~80 KB;
+// la firma completa se carga al abrir el detalle individual (obtener).
+const selectListado = {
+  id: true,
+  folio: true,
+  solicitante: true,
+  areaId: true,
+  cargoId: true,
+  email: true,
+  telefono: true,
+  sedeId: true,
+  equipo: true,
+  numeroSerie: true,
+  categoriaId: true,
+  prioridad: true,
+  descripcion: true,
+  estado: true,
+  atendidoPorId: true,
+  tecnicoAtendio: true,
+  diagnosticoSolucion: true,
+  fechaResolucion: true,
+  modificado: true,
+  vecesModificado: true,
+  modificadoAt: true,
+  createdAt: true,
+  updatedAt: true,
+  ...includeDetalle,
+};
+
 async function crear(req, res) {
   const parsed = crearSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
@@ -72,7 +102,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteOficina.create({
     data: {
       folio,
-      solicitante: data.solicitante.trim().replace(/\s+/g, ' ').toUpperCase(),
+      solicitante: formatearNombrePorApellido(data.solicitante),
       areaId: data.area_id,
       cargoId: cargoId,
       email: data.email,
@@ -158,27 +188,43 @@ async function resumen(req, res) {
 
 async function listar(req, res) {
   const { page, limit, skip } = parsePagination(req.query);
-  const { keyword, where } = buildReporteFilters(req.query);
+  const { keyword, where, sinFirma } = buildReporteFilters(req.query);
   const whereFinal = {
-    ...applyKeywordOficina(where, keyword),
+    ...applyKeywordOficina(where, keyword, sinFirma),
     ...filtroExcluirInfra
   };
   const ordenParam = req.query.orden === 'asc' ? 'asc' : 'desc';
 
-  const [total, reportes] = await Promise.all([
+  const [total, reportes, conFirmaRows] = await Promise.all([
     prisma.reporteOficina.count({ where: whereFinal }),
     prisma.reporteOficina.findMany({
       where: whereFinal,
-      include: includeDetalle,
+      select: selectListado,
       skip,
       take: limit,
       orderBy: { id: ordenParam },
     }),
+    prisma.reporteOficina.findMany({
+      where: {
+        ...whereFinal,
+        AND: [
+          ...(whereFinal.AND || []),
+          { firmaSatisfaccion: { not: null } },
+          { NOT: { firmaSatisfaccion: '' } },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
 
+  const idsConFirma = new Set(conFirmaRows.map((r) => r.id));
+  const items = reportes.map((r) => ({
+    ...r,
+    tieneFirma: idsConFirma.has(r.id),
+  }));
+
   ok(res, {
-    items: reportes,
-    reportes,
+    items,
     total,
     page,
     limit,
@@ -220,16 +266,14 @@ async function cambiarEstado(req, res) {
     ? (Array.isArray(req.files) ? req.files : Object.values(req.files).flat())
     : (req.file ? [req.file] : []);
 
-  // Para pasar a En Proceso (atendido pendiente de firma) o Resuelto, verificar que exista al menos una evidencia fotográfica
-  if (estado === 'resuelto' || estado === 'en_proceso') {
-    const tieneEvidenciaPrevia = actual.evidencias && actual.evidencias.length > 0;
+  // Permitir guardar en 'en_proceso' sin evidencia fotográfica; exigir fotografía de solución obligatoria al cerrar como 'resuelto'
+  if (estado === 'resuelto') {
+    const tieneEvidenciaSolucionPrevia = (actual.evidencias || []).some(e => e.tipo === 'solucion');
     const tieneNuevaEvidencia = files.length > 0;
-    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
+    if (!tieneEvidenciaSolucionPrevia && !tieneNuevaEvidencia) {
       return fail(
         res,
-        estado === 'en_proceso'
-          ? 'Para guardar como En Proceso (pendiente de firma) debes adjuntar al menos una evidencia fotográfica de la atención.'
-          : 'Para cerrar el reporte es obligatorio adjuntar al menos una evidencia fotográfica',
+        'Para cerrar el reporte como Resuelto es obligatorio adjuntar al menos una fotografía de evidencia de la solución.',
         400
       );
     }
@@ -254,7 +298,7 @@ async function cambiarEstado(req, res) {
     atendidoPorId: req.usuario.id,
   };
 
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (firma_satisfaccion !== undefined) data.firmaSatisfaccion = firma_satisfaccion;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (estado === 'resuelto') {
@@ -291,9 +335,9 @@ async function eliminar(req, res) {
 }
 
 async function exportar(req, res) {
-  const { keyword, where } = buildReporteFilters(req.query);
+  const { keyword, where, sinFirma } = buildReporteFilters(req.query);
   const whereFinal = {
-    ...applyKeywordOficina(where, keyword),
+    ...applyKeywordOficina(where, keyword, sinFirma),
     ...filtroExcluirInfra
   };
   const incluirImagenes = req.query.incluirImagenes === 'true';
@@ -560,7 +604,7 @@ async function modificarResuelto(req, res) {
   if (categoria_id !== undefined) data.categoriaId = categoria_id;
   if (prioridad !== undefined) data.prioridad = prioridad;
   if (descripcion !== undefined) data.descripcion = descripcion;
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (fecha_resolucion !== undefined) {
     const parsedFecha = parsearFechaMexico(fecha_resolucion);

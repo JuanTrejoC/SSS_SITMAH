@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
+import { formatearNombrePrimero } from '../utils/formatoNombre'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -19,22 +20,24 @@ export default function Dashboard() {
       try {
         const headers = { 'Authorization': `Bearer ${user.token}` }
 
-        const resOficina = await fetch(`${API_BASE_URL}/api/admin/reportes/oficina/resumen`, { headers })
-        if (resOficina.ok) {
-          const json = await resOficina.json()
-          if (json.ok && json.data) {
-            setTotalOficinas(json.data.total || 0)
-            setPendientesOficinas(json.data.abiertos || 0)
-          }
+        const [resOficina, resSemaforo] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/admin/reportes/oficina/resumen`, { headers }),
+          fetch(`${API_BASE_URL}/api/admin/reportes/semaforo/resumen`, { headers })
+        ])
+
+        const [jsonOficina, jsonSemaforo] = await Promise.all([
+          resOficina.ok ? resOficina.json() : Promise.resolve(null),
+          resSemaforo.ok ? resSemaforo.json() : Promise.resolve(null)
+        ])
+
+        if (jsonOficina?.ok && jsonOficina.data) {
+          setTotalOficinas(jsonOficina.data.total || 0)
+          setPendientesOficinas(jsonOficina.data.abiertos || 0)
         }
 
-        const resSemaforo = await fetch(`${API_BASE_URL}/api/admin/reportes/semaforo/resumen`, { headers })
-        if (resSemaforo.ok) {
-          const json = await resSemaforo.json()
-          if (json.ok && json.data) {
-            setTotalSemaforos(json.data.total || 0)
-            setPendientesSemaforos(json.data.abiertos || 0)
-          }
+        if (jsonSemaforo?.ok && jsonSemaforo.data) {
+          setTotalSemaforos(jsonSemaforo.data.total || 0)
+          setPendientesSemaforos(jsonSemaforo.data.abiertos || 0)
         }
       } catch (err) {
         console.error('Error al cargar resúmenes del dashboard:', err)
@@ -101,7 +104,7 @@ export default function Dashboard() {
                 <span style={{ textTransform: 'capitalize', color: '#f3f4f6' }}>{fechaActual}</span>
               </div>
               <h1 style={{ fontSize: 'clamp(1.35rem, 3.5vw, 2.1rem)', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>
-                ¡Bienvenido{(user?.nombre || user?.username) ? `, ${user.nombre || user.username}` : ''}!
+                ¡Bienvenido{(user?.nombre || user?.username) ? `, ${formatearNombrePrimero(user.nombre || user.username)}` : ''}!
               </h1>
               <p style={{ color: '#E5E7EB', margin: '0.5rem 0 0 0', fontSize: 'clamp(0.875rem, 2vw, 1.05rem)', maxWidth: '650px', opacity: 0.9 }}>
                 Panel general del Sistema Inteligente de Tránsito, Resguardo y Automatización de Control de Hidalgo (SITRAC-H). Gestiona y monitorea incidencias operativas, semafóricas y de infraestructura en tiempo real.

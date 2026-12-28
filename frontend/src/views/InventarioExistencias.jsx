@@ -6,6 +6,7 @@ import autoTable from 'jspdf-autotable';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { mostrarAlertaError, verificarConexion } from '../utils/conexionUtils';
+import { abrirVistaPreviaPdf } from '../utils/visorPdf';
 import {
   FaBoxes, FaPlus, FaEdit, FaEye, FaTimes, FaSearch, FaCogs, FaWrench, FaTools, FaHdd, FaChevronRight,
   FaCheckCircle, FaExclamationTriangle, FaMapMarkerAlt, FaFilter, FaArrowLeft, FaRedoAlt,
@@ -15,9 +16,11 @@ import {
   FaPlug, FaTabletAlt, FaChevronLeft, FaLink, FaUnlink, FaTrashAlt, FaExclamationCircle, FaCircle, FaBolt
 } from 'react-icons/fa';
 import { buscarPersonalSitmah, PERSONAL_SITMAH, CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 import PersonalAutocomplete from '../components/PersonalAutocomplete';
 import logoSitrachSrc from '../assets/logoSSS.png';
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png';
+import { leerVedaElectoralCacheada } from '../utils/temaGlobal';
 
 const labelStyle = {
   display: 'block',
@@ -1092,7 +1095,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
       });
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImg(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
         loadImg(escudoHidalgoSrc)
       ]);
 
@@ -1293,15 +1296,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
 
       const sufijo = tipo === 'buen_estado' || tipo === 'Stock' ? 'Buen_Estado' : tipo === 'por_reparar' || tipo === 'Mantenimiento' ? 'Por_Reparar' : tipo === 'danado' || tipo === 'Baja' ? 'Danados' : 'Existencias';
       const nombreArchivo = `Reporte_SITRAC-H_${sufijo}_${new Date().toISOString().slice(0, 10)}.pdf`;
-      doc.save(nombreArchivo);
-
-      Swal.fire({
-        title: '¡PDF Generado!',
-        text: `Se ha descargado "${nombreArchivo}" exitosamente.`,
-        icon: 'success',
-        timer: 2000,
-        showConfirmButton: false
-      });
+      abrirVistaPreviaPdf(doc, nombreArchivo, 'Reporte de Existencias SITRAC-H');
     } catch (err) {
       console.error('Error al exportar PDF:', err);
       Swal.fire('Error', 'No se pudo generar el documento PDF.', 'error');
@@ -2781,7 +2776,7 @@ Podrás asignar cada uno a un resguardante, área o estatus diferente por separa
 
                                 {(item.areaUbicacion || item.equipoOriginal?.responsable || item.equipoOriginal?.area) && (
                                   <span style={{ fontSize: '0.72rem', color: '#475569', backgroundColor: '#f1f5f9', padding: '0.18rem 0.45rem', borderRadius: '5px', border: '1px solid #e2e8f0' }}>
-                                    {item.equipoOriginal?.responsable ? item.equipoOriginal.responsable.toUpperCase() : (item.equipoOriginal?.area || item.areaUbicacion)}
+                                    {item.equipoOriginal?.responsable ? formatearNombrePorApellido(item.equipoOriginal.responsable) : (item.equipoOriginal?.area || item.areaUbicacion)}
                                   </span>
                                 )}
                               </div>

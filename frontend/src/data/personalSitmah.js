@@ -35,7 +35,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": ""
   },
   {
-    "nombre": "GABRIELA AZPEITIA",
+    "nombre": "AZPEITIA GABRIELA",
     "cargo": "Subdirección de Área",
     "direccion": "Dirección General",
     "areaFuncional": "SECRETARIA TÉCNICA"
@@ -71,7 +71,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "OFICIALIA DE PARTES"
   },
   {
-    "nombre": "HARUMY SKYNFIELD RAMIREZ",
+    "nombre": "SKYNFIELD RAMIREZ HARUMY",
     "cargo": "Jefatura de Área",
     "direccion": "Dirección General",
     "areaFuncional": "OFICIALIA DE PARTES"
@@ -335,7 +335,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "SUBDIRECCIÓN DE VIGILANCIA EN VÍAS EXCLUSIVAS"
   },
   {
-    "nombre": "CARLOS ALBERTO MONTERREY",
+    "nombre": "MONTERREY CARLOS ALBERTO",
     "cargo": "Jefatura de Departamento",
     "direccion": "Dirección Jurídica",
     "areaFuncional": "SUBDIRECCIÓN ADJUNTA DE INFRACCIONES Y SANCIONES"
@@ -377,7 +377,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "INSPECTOR DE VIGILANCIA 7"
   },
   {
-    "nombre": "JENNIFER IDALIFF GIL GUTIERREZ",
+    "nombre": "GIL GUTIERREZ JENNIFER IDALIFF",
     "cargo": "Jefatura de Área",
     "direccion": "Dirección Jurídica",
     "areaFuncional": "INSPECTOR DE VIGILANCIA 8"
@@ -521,7 +521,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "SUBDIRECCIÓN ADJUNTA DE MANTENIMEINTO DE INFRAESTRUCTURA"
   },
   {
-    "nombre": "JORGE FERNANDO SERNA ARROYO",
+    "nombre": "SERNA ARROYO JORGE FERNANDO",
     "cargo": "Asistente General",
     "direccion": "Dirección de Logística e Ingeniería",
     "areaFuncional": "SERVICIOS GENERALES 1"
@@ -533,7 +533,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "SERVICIOS GENERALES 2"
   },
   {
-    "nombre": "ROBERTO VILLAR GOMEZ",
+    "nombre": "VILLAR GOMEZ ROBERTO",
     "cargo": "Asistente General",
     "direccion": "Dirección de Logística e Ingeniería",
     "areaFuncional": "SERVICIOS GENERALES 3"
@@ -545,7 +545,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "JEFE DE SUMINISTRO OPERATIVO"
   },
   {
-    "nombre": "INES ABIGAIL MEJIA HERNANDEZ",
+    "nombre": "MEJIA HERNANDEZ INES ABIGAIL",
     "cargo": "Técnico Especializado",
     "direccion": "Dirección de Logística e Ingeniería",
     "areaFuncional": "AUXILIAR DE COMBUSTIBLES Y LUBRICANTES 1"
@@ -605,7 +605,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "MESA CONTROL NOCTURNO 2"
   },
   {
-    "nombre": "IVAN MARTINEZ ACOSTA",
+    "nombre": "MARTINEZ ACOSTA IVAN",
     "cargo": "Asesor Técnico/Gestor",
     "direccion": "Dirección de Operación y Supervisión",
     "areaFuncional": "ENCARGADO DE ENCIERRO VEHICULAR"
@@ -953,7 +953,7 @@ export const PERSONAL_SITMAH = [
     "areaFuncional": "INSPECTOR VESPERTINO 8"
   },
   {
-    "nombre": "BACILIO TAPIA",
+    "nombre": "TAPIA BACILIO",
     "cargo": "Técnico Especializado",
     "direccion": "Dirección de Operación y Supervisión",
     "areaFuncional": "INSPECTOR VESPERTINO 9"

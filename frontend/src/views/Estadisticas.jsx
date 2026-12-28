@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext'
 import { API_BASE_URL } from '../config'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEstadisticasPDF } from '../utils/reporteEjecutivoPdf'
+import { generarReporteVisualEstadisticasPDF } from '../utils/reporteVisualPdf'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 import Swal from 'sweetalert2'
 import {
   Clock,
@@ -20,6 +22,7 @@ import {
   Calendar,
   CheckCircle2,
   FileDown,
+  Presentation,
   Users
 } from 'lucide-react'
 
@@ -52,11 +55,13 @@ const CARD = {
   padding: '1.25rem'
 }
 
-function formatearTiempoRespuesta(minutos) {
-  if (!minutos || minutos <= 0) return { valor: '0', unidad: 'min' }
-  if (minutos < 60) return { valor: String(minutos), unidad: 'min' }
+function formatearTiempoRespuesta(minutos, esHabil = false) {
+  const sufMin = esHabil ? 'min háb.' : 'min'
+  const sufHrs = esHabil ? 'hrs háb.' : 'hrs'
+  if (!minutos || minutos <= 0) return { valor: '0', unidad: sufMin }
+  if (minutos < 60) return { valor: String(minutos), unidad: sufMin }
   const horas = Math.round((minutos / 60) * 10) / 10
-  return { valor: String(horas), unidad: 'hrs' }
+  return { valor: String(horas), unidad: sufHrs }
 }
 
 function obtenerFechaIsoLocal(date = new Date()) {
@@ -190,10 +195,23 @@ function DiagramaFlujo({ flujo, total }) {
       const activos = items.filter(i => i.value > 0)
       const usableH = H - padY * 2 - Math.max(activos.length - 1, 0) * gap
       const sum = activos.reduce((a, b) => a + b.value, 0) || 1
+      const minH = Math.min(18, usableH / Math.max(activos.length, 1))
+      const heights = activos.map(item => Math.max(minH, (item.value / sum) * usableH))
+      const totalRaw = heights.reduce((a, b) => a + b, 0)
+      if (totalRaw > usableH) {
+        const exceso = totalRaw - usableH
+        const holguraTotal = heights.reduce((a, h) => a + Math.max(0, h - minH), 0)
+        if (holguraTotal > 0) {
+          for (let i = 0; i < heights.length; i++) {
+            const holgura = Math.max(0, heights[i] - minH)
+            heights[i] -= (holgura / holguraTotal) * exceso
+          }
+        }
+      }
       let y = padY
       const map = {}
       activos.forEach((item, idx) => {
-        const h = Math.max(14, (item.value / sum) * usableH)
+        const h = heights[idx]
         const rawLabel = colLabels[item.id] || item.label || item.id
         map[item.id] = {
           id: item.id,
@@ -558,6 +576,7 @@ export default function Estadisticas() {
   const [busqueda, setBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
   const [generandoPdf, setGenerandoPdf] = useState(false)
+  const [generandoPdfVisual, setGenerandoPdfVisual] = useState(false)
   const [stats, setStats] = useState(null)
   const tablaDetalleRef = useRef(null)
 
@@ -618,6 +637,33 @@ export default function Estadisticas() {
       Swal.fire('Error', 'No se pudo generar el reporte PDF: ' + err.message, 'error')
     } finally {
       setGenerandoPdf(false)
+    }
+  }
+
+  const handleDescargarPDFVisual = async () => {
+    if (!stats || generandoPdfVisual) return
+    try {
+      setGenerandoPdfVisual(true)
+      Swal.fire({
+        title: 'Generando Reporte Visual',
+        text: 'Compilando gráficas, velocímetro y ubicaciones en formato horizontal...',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+      })
+      await generarReporteVisualEstadisticasPDF(stats, {
+        modulo: moduloFiltro,
+        tipoFiltro: filtroTiempo,
+        diaFiltro,
+        semanaFiltro,
+        mesFiltro,
+        anioFiltro
+      })
+      Swal.close()
+    } catch (err) {
+      console.error('Error al generar Reporte Visual PDF:', err)
+      Swal.fire('Error', 'No se pudo generar el Reporte Visual PDF: ' + err.message, 'error')
+    } finally {
+      setGenerandoPdfVisual(false)
     }
   }
 
@@ -704,6 +750,10 @@ export default function Estadisticas() {
   }
 
   const primeraRespFmt = formatearTiempoRespuesta(kpis.primeraRespuestaMin)
+  const mttrMinCalculado = kpis.mttrMin != null
+    ? Number(kpis.mttrMin)
+    : Math.round((Number(kpis.mttrHoras) || 0) * 60)
+  const mttrFmt = formatearTiempoRespuesta(mttrMinCalculado, slaEsHabil)
 
   const fueraDeTiempoLista = useMemo(() => {
     if (Array.isArray(stats?.fueraDeTiempoLista)) {
@@ -809,7 +859,7 @@ export default function Estadisticas() {
 
   const todasVerticales = [
     { id: 'oficina', nombre: 'Reportes Tecnológicos', subtitulo: 'Oficinas, cómputo y redes', datos: oficina, color: COLORS.guinda, icon: Monitor },
-    { id: 'semaforo', nombre: 'Red Semafórica', subtitulo: 'Cruceros y corredor Tuzobús', datos: semaforo, color: COLORS.dorado, icon: TrafficCone },
+    { id: 'semaforo', nombre: 'Red Semafórica', subtitulo: 'Cruceros e intersecciones viales', datos: semaforo, color: COLORS.dorado, icon: TrafficCone },
     { id: 'infraestructura', nombre: 'Infraestructura', subtitulo: 'Estaciones y sedes SITMAH', datos: infraestructura, color: '#4B5563', icon: Building2 }
   ]
 
@@ -903,6 +953,29 @@ export default function Estadisticas() {
             >
               <FileDown size={15} />
               {generandoPdf ? 'Generando...' : 'Descargar PDF'}
+            </button>
+
+            <button
+              onClick={handleDescargarPDFVisual}
+              disabled={cargando || generandoPdfVisual || !stats}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.48rem 0.95rem',
+                borderRadius: '8px',
+                border: `1.5px solid ${COLORS.guinda}`,
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                cursor: cargando || generandoPdfVisual ? 'wait' : 'pointer',
+                backgroundColor: '#FFFFFF',
+                color: COLORS.guinda,
+                opacity: cargando || generandoPdfVisual ? 0.65 : 1
+              }}
+              title="Descargar reporte visual horizontal (2 hojas con KPIs, Sankey, velocímetro, módulos, áreas y cruceros)"
+            >
+              <Presentation size={15} />
+              {generandoPdfVisual ? 'Generando...' : 'Reporte Visual'}
             </button>
           </div>
         </div>
@@ -1155,13 +1228,6 @@ export default function Estadisticas() {
                   <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
                     Tasa de resolución
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaTasa}
-                      sufijo=" pts"
-                      etiqueta={comparativa.etiquetaAnterior}
-                    />
-                  )}
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                   <div>
@@ -1197,20 +1263,12 @@ export default function Estadisticas() {
                   <Clock size={16} color={COLORS.guinda} />
                 </div>
                 <div style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
-                  {kpis.mttrHoras} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{slaEsHabil ? 'hrs háb.' : 'hrs'}</span>
+                  {mttrFmt.valor} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: COLORS.textMuted }}>{mttrFmt.unidad}</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
-                  <span style={{ fontSize: '0.75rem', color: kpis.mttrHoras <= slaMetaHoras ? COLORS.verdeOscuro : COLORS.rojo, fontWeight: 600 }}>
-                    {kpis.mttrHoras <= slaMetaHoras ? `Dentro de meta (≤ ${etiquetaSlaLarga})` : `Por encima de ${etiquetaSlaLarga}`}
+                  <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
+                    Desde registro hasta resolución
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaMttr}
-                      sufijo="h"
-                      etiqueta={comparativa.etiquetaAnterior}
-                      invertirColor
-                    />
-                  )}
                 </div>
               </div>
 
@@ -1227,20 +1285,33 @@ export default function Estadisticas() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                   <span style={{ fontSize: '0.75rem', color: COLORS.textMuted }}>
-                    {slaEsHabil ? 'Horario hábil L–V (9:00–17:00)' : 'Desde registro hasta atención inicial'}
+                    Desde registro hasta atención inicial
                   </span>
-                  {comparativa.tieneComparativa && (
-                    <DeltaBadge
-                      valor={comparativa.deltaTotal}
-                      sufijo=" rep."
-                      etiqueta={comparativa.etiquetaAnterior}
-                    />
-                  )}
                 </div>
               </div>
 
-              {/* Firmas de conformidad (clicable cuando faltan firmas en resueltos) */}
-              {(() => {
+              {/* 4ta tarjeta KPI: en Semafóricos muestra Cumplimiento de tiempo (no usan firma); en el resto muestra Firmas de conformidad */}
+              {moduloFiltro === 'semaforo' ? (
+                <div style={CARD}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: COLORS.textMuted }}>
+                      Cumplimiento de tiempo
+                    </span>
+                    <FileCheck2 size={16} color={COLORS.verdeOscuro} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1.75rem', fontWeight: 700, color: COLORS.text, lineHeight: 1.15 }}>
+                      {kpis.cumplimientoSla}%
+                    </span>
+                    <span style={{ fontSize: '0.78rem', color: COLORS.textMuted }}>
+                      ({kpis.slaDentro} de {kpis.slaDentro + kpis.slaFuera} en ≤ {etiquetaSlaLarga})
+                    </span>
+                  </div>
+                  <div style={{ width: '100%', height: '6px', backgroundColor: '#E5E7EB', borderRadius: '999px', overflow: 'hidden', marginTop: '0.5rem' }}>
+                    <div style={{ width: `${kpis.cumplimientoSla}%`, height: '100%', backgroundColor: COLORS.verde }} />
+                  </div>
+                </div>
+              ) : (() => {
                 const sinFirmaCount = Math.max(0, (totales.resueltos || 0) - (kpis.resueltosConFirma || 0))
                 return (
                   <div
@@ -1272,15 +1343,6 @@ export default function Estadisticas() {
                     {sinFirmaCount > 0 && (
                       <div style={{ marginTop: '0.35rem', fontSize: '0.73rem', fontWeight: 700, color: COLORS.doradoOscuro, textDecoration: 'underline' }}>
                         {soloSinFirma ? 'Quitar filtro sin firma' : `Ver ${sinFirmaCount} resuelto${sinFirmaCount === 1 ? '' : 's'} sin firma`}
-                      </div>
-                    )}
-                    {comparativa.tieneComparativa && (
-                      <div style={{ marginTop: '0.35rem' }}>
-                        <DeltaBadge
-                          valor={comparativa.deltaFirma}
-                          sufijo=" pts"
-                          etiqueta={comparativa.etiquetaAnterior}
-                        />
                       </div>
                     )}
                   </div>
@@ -1746,7 +1808,8 @@ export default function Estadisticas() {
                         const pctBarraProceso = (tec.enProceso / totalAtendidosGlobal) * 100
                         const activo = tecnicoFiltro === tec.nombre
                         const esLider = idx === 0
-                        const iniciales = tec.nombre
+                        const nombreTecFmt = formatearNombrePorApellido(tec.nombre)
+                        const iniciales = nombreTecFmt
                           .split(/\s+/)
                           .filter(Boolean)
                           .slice(0, 2)
@@ -1807,7 +1870,7 @@ export default function Estadisticas() {
                                 </span>
                                 <div style={{ minWidth: 0 }}>
                                   <div style={{ fontSize: '0.88rem', fontWeight: 700, color: COLORS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {tec.nombre}
+                                    {nombreTecFmt}
                                   </div>
                                   <div style={{ fontSize: '0.74rem', color: COLORS.textMuted, marginTop: '0.08rem' }}>
                                     <strong style={{ color: COLORS.guinda }}>{tec.resueltos}</strong> {tec.resueltos === 1 ? 'resuelto' : 'resueltos'}
@@ -2052,7 +2115,7 @@ export default function Estadisticas() {
                     Mostrando {reportesFiltrados.length} de {totales.total} reportes
                     {soloFueraDeTiempo ? ` · Filtrado por fuera de tiempo (+${etiquetaSlaCorta})` : ''}
                     {soloSinFirma ? ' · Filtrado por resueltos sin firma' : ''}
-                    {tecnicoFiltro ? ` · Técnico: ${tecnicoFiltro}` : ''}
+                    {tecnicoFiltro ? ` · Técnico: ${formatearNombrePorApellido(tecnicoFiltro)}` : ''}
                   </p>
                 </div>
 
@@ -2072,10 +2135,10 @@ export default function Estadisticas() {
                         color: '#FFFFFF'
                       }}
                     >
-                      Técnico: {tecnicoFiltro} ×
+                      Técnico: {formatearNombrePorApellido(tecnicoFiltro)} ×
                     </button>
                   )}
-                  {((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
+                  {moduloFiltro !== 'semaforo' && ((totales.resueltos - kpis.resueltosConFirma) > 0 || soloSinFirma) && (
                     <button
                       type="button"
                       onClick={() => setSoloSinFirma(prev => !prev)}
@@ -2223,7 +2286,7 @@ export default function Estadisticas() {
                               {r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                              {r.solicitante ? String(r.solicitante).toUpperCase() : '—'}
+                              {r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—'}
                             </td>
                             <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                               <div>{lineaPrincipalUbicacion}</div>

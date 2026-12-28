@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 const { parsePagination } = require('../utils/filters');
 const { exportarInventarioExistencias, exportarInventarioMobiliario, exportarHerramientasExcel, exportarControladoresSemaforoExcel } = require('../services/excelService');
 
@@ -409,7 +410,7 @@ async function crearEquipoTecnologico(req, res) {
   }
 
   const responsableNorm = typeof data.responsable === 'string' && data.responsable.trim()
-    ? data.responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    ? formatearNombrePorApellido(data.responsable)
     : null;
 
   let equipo = await prisma.equipoTecnologico.create({
@@ -524,7 +525,7 @@ async function actualizarEquipoTecnologico(req, res) {
   }
 
   const responsableActNorm = typeof data.responsable === 'string' && data.responsable.trim()
-    ? data.responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    ? formatearNombrePorApellido(data.responsable)
     : null;
 
   let equipo = await prisma.equipoTecnologico.update({
@@ -1870,7 +1871,7 @@ async function crearMobiliario(req, res) {
       subdireccion: data.subdireccion || '',
       area: data.area || '',
       cargo: data.cargo || null,
-      nombreResguardante: data.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
+      nombreResguardante: formatearNombrePorApellido(data.nombreResguardante),
     },
   });
 
@@ -1916,7 +1917,7 @@ async function actualizarMobiliario(req, res) {
       subdireccion: data.subdireccion || '',
       area: data.area || '',
       cargo: data.cargo || null,
-      nombreResguardante: data.nombreResguardante.trim().replace(/\s+/g, ' ').toUpperCase(),
+      nombreResguardante: formatearNombrePorApellido(data.nombreResguardante),
     },
   });
 

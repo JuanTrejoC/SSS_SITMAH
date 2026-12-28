@@ -1,5 +1,6 @@
 const prisma = require('../config/db');
 const { formatearCategoriaOtro } = require('../utils/categoriaOtro');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 function esReporteInfraestructura(r) {
   const folio = (r.folio || '').toUpperCase();
@@ -280,9 +281,9 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
 
   const obtenerNombreTecnico = (r) => {
     const manual = String(r.tecnicoAtendio || '').trim();
-    if (manual) return manual;
+    if (manual) return formatearNombrePorApellido(manual);
     const usuario = String(r.atendidoPor?.nombre || r.atendidoPor?.username || '').trim();
-    return usuario || null;
+    return usuario ? formatearNombrePorApellido(usuario) : null;
   };
 
   const mapTec = soloTecnologicos.map(r => ({
@@ -290,7 +291,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Oficina',
     tipoEtiqueta: 'Tecnológicos',
     folio: r.folio || `RT-${r.id}`,
-    solicitante: r.solicitante,
+    solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : '',
     categoria: r.categoria?.nombre || 'Soporte General',
     categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Soporte General', 65),
     descripcion: r.descripcion || '',
@@ -313,7 +314,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Infraestructura',
     tipoEtiqueta: 'Infraestructura',
     folio: r.folio || `RI-${r.id}`,
-    solicitante: r.solicitante,
+    solicitante: r.solicitante ? formatearNombrePorApellido(r.solicitante) : '',
     categoria: r.categoria?.nombre || 'Infraestructura',
     categoriaDetalle: formatearCategoriaOtro(r.categoria?.nombre, r.descripcion, 'Infraestructura', 65),
     descripcion: r.descripcion || '',
@@ -336,7 +337,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     tipo: 'Semáforo',
     tipoEtiqueta: 'Semáforos',
     folio: r.folio || `RS-${r.id}`,
-    solicitante: r.jefeTurno,
+    solicitante: r.jefeTurno ? formatearNombrePorApellido(r.jefeTurno) : '',
     notas: r.descripcion,
     descripcion: r.descripcion || '',
     crucero: r.crucero?.nombre || 'N/A',
@@ -425,8 +426,15 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
 
   fueraDeTiempoLista.sort((a, b) => b.horas - a.horas);
 
-  const tiempoPromedioHoras = duracionesResolucionMs.length > 0
-    ? Math.round((calcularMediana(duracionesResolucionMs) / HORA_MS) * 10) / 10
+  const MINUTO_MS = 60000;
+  const medianaResolucionMs = duracionesResolucionMs.length > 0
+    ? calcularMediana(duracionesResolucionMs)
+    : 0;
+  const tiempoPromedioHoras = medianaResolucionMs > 0
+    ? Math.round((medianaResolucionMs / HORA_MS) * 10) / 10
+    : 0;
+  const tiempoPromedioMin = medianaResolucionMs > 0
+    ? Math.max(1, Math.round(medianaResolucionMs / MINUTO_MS))
     : 0;
 
   const totalEvaluadosSla = slaDentro + slaFuera;
@@ -451,27 +459,33 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     const tipoKey = r.tipo === 'Semáforo' ? 'semaforo' : 'oficina';
     const key = `${tipoKey}-${r.id}`;
     const primeraFecha = primerEventoMap.get(key);
+    const resDiff = r.fechaResolucion ? calcularDuracionMs(r.fecha, r.fechaResolucion, esTec) : 0;
 
     if (primeraFecha) {
       let diff = calcularDuracionMs(r.fecha, primeraFecha, esTec);
-      if (r.fechaResolucion) {
-        const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
+      // Si el primer cambio de estado fue instantáneo (< 1 min al capturar) pero el reporte tiene resolución real >= 1 min,
+      // usar el tiempo real para no distorsionar la métrica a 0 min.
+      if (diff < MINUTO_MS && resDiff >= MINUTO_MS) {
+        diff = resDiff;
+      } else if (resDiff > 0) {
         diff = Math.min(diff, resDiff);
       }
       duracionesPrimeraRespMs.push(diff);
     } else if (r.estado === 'resuelto' && r.fechaResolucion) {
-      const resDiff = calcularDuracionMs(r.fecha, r.fechaResolucion, esTec);
       duracionesPrimeraRespMs.push(resDiff);
     }
   });
 
-  let primeraRespuestaMin = duracionesPrimeraRespMs.length > 0
-    ? Math.round(calcularMediana(duracionesPrimeraRespMs) / 60000)
+  const medianaPrimeraRespMs = duracionesPrimeraRespMs.length > 0
+    ? calcularMediana(duracionesPrimeraRespMs)
+    : 0;
+  let primeraRespuestaMin = medianaPrimeraRespMs > 0
+    ? Math.max(1, Math.round(medianaPrimeraRespMs / MINUTO_MS))
     : 0;
 
   // Garantizar coherencia visual/matemática cuando ambos existen
-  if (tiempoPromedioHoras > 0 && primeraRespuestaMin > Math.round(tiempoPromedioHoras * 60)) {
-    primeraRespuestaMin = Math.round(tiempoPromedioHoras * 60);
+  if (tiempoPromedioMin > 0 && primeraRespuestaMin > tiempoPromedioMin) {
+    primeraRespuestaMin = tiempoPromedioMin;
   }
 
   // Comparativa contra periodo anterior
@@ -854,6 +868,7 @@ async function obtenerEstadisticas(filtroTiempo = 'todo', modulo = 'todos', rang
     kpis: {
       tasaResolucion,
       mttrHoras: tiempoPromedioHoras,
+      mttrMin: tiempoPromedioMin,
       primeraRespuestaMin,
       cumplimientoSla,
       slaDentro,

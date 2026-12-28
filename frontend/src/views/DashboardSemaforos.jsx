@@ -8,9 +8,11 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { API_BASE_URL } from '../config'
 import AtencionReporte from '../components/AtencionReporte'
 import VisorFotoModal from '../components/VisorFotoModal'
+import PaginacionTabla from '../components/PaginacionTabla'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoSemaforoPDF } from '../utils/reporteEjecutivoPdf'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function DashboardSemaforos() {
   const { user } = useAuth()
@@ -39,6 +41,8 @@ export default function DashboardSemaforos() {
   const [ordenAscendente, setOrdenAscendente] = useState(false)
   const [confirmResuelto, setConfirmResuelto] = useState({ visible: false, id: null })
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [porPagina, setPorPagina] = useState(25)
 
   const [inventario, setInventario] = useState([])
   const [mostrarInventario, setMostrarInventario] = useState(false)
@@ -209,7 +213,7 @@ export default function DashboardSemaforos() {
     if (!user?.token) return
     setCargando(true)
     try {
-      let url = `${API_BASE_URL}/api/admin/reportes/semaforo?limit=100`
+      let url = `${API_BASE_URL}/api/admin/reportes/semaforo?limit=5000`
       if (tipoFiltroFecha === 'dia' && diaFiltro) {
         url += `&dia=${diaFiltro}`
       } else if (tipoFiltroFecha === 'semana' && semanaFiltro) {
@@ -261,6 +265,13 @@ export default function DashboardSemaforos() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarReportes()
     cargarInventario()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
+
+  useEffect(() => {
+    const onSincronizado = () => cargarReportes()
+    window.addEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    return () => window.removeEventListener('sitmah:reporte-sincronizado', onSincronizado)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
@@ -539,10 +550,20 @@ export default function DashboardSemaforos() {
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
       (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
-      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion))
 
     return coincideBusqueda && coincideEstado
   })
+
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, estadoFiltro, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, porPagina])
+
+  const reportesPaginados = useMemo(() => {
+    if (porPagina === 0) return reportesFiltrados
+    const inicio = (paginaActual - 1) * porPagina
+    return reportesFiltrados.slice(inicio, inicio + porPagina)
+  }, [reportesFiltrados, paginaActual, porPagina])
 
   const obtenerNombreEstado = (estado) => {
     switch (estado) {
@@ -863,7 +884,6 @@ export default function DashboardSemaforos() {
                 <option value="Pendiente">Pendientes</option>
                 <option value="En Proceso">En Proceso</option>
                 <option value="Resuelto">Resueltos</option>
-                <option value="Sin Firma">Resueltos sin firma</option>
               </select>
             </div>
           </div>
@@ -978,7 +998,7 @@ export default function DashboardSemaforos() {
                     </td>
                   </tr>
                 ) : (
-                  reportesFiltrados.map(r => {
+                  reportesPaginados.map(r => {
                     return (
                       <tr
                         key={r.id}
@@ -993,7 +1013,7 @@ export default function DashboardSemaforos() {
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                          {(r.jefeTurno || r.jefe_turno) ? String(r.jefeTurno || r.jefe_turno).toUpperCase() : '—'}
+                          {(r.jefeTurno || r.jefe_turno) ? formatearNombrePorApellido(r.jefeTurno || r.jefe_turno) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                           {r.origen || '—'}
@@ -1015,8 +1035,8 @@ export default function DashboardSemaforos() {
                                   position: 'top-end',
                                   icon: 'info',
                                   title: nuevoEstado === 'en_proceso'
-                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
-                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                    ? 'Registra el avance de la atención en el detalle del reporte'
+                                    : 'Captura la evidencia fotográfica y diagnóstico para cerrar como Resuelto',
                                   showConfirmButton: false,
                                   timer: 3500
                                 });
@@ -1037,35 +1057,9 @@ export default function DashboardSemaforos() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso (Falta firma)</option>
+                            <option value="en_proceso">En Proceso</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
-                          {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
-                            <div style={{ marginTop: '0.25rem' }}>
-                              <button
-                                type="button"
-                                onClick={() => abrirDetalle(r)}
-                                title="Clic para abrir el detalle y agregar la firma de conformidad"
-                                style={{
-                                  fontSize: '0.7rem',
-                                  color: '#B45309',
-                                  backgroundColor: '#FEF3C7',
-                                  border: '1px solid #FDE68A',
-                                  borderRadius: '6px',
-                                  padding: '0.12rem 0.45rem',
-                                  fontWeight: '700',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                Sin firma · Agregar
-                              </button>
-                            </div>
-                          )}
-                          {r.modificado && (
-                            <div style={{ fontSize: '0.7rem', color: '#B45309', fontWeight: '700', marginTop: '0.2rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                              <FaEdit /> Modificado
-                            </div>
-                          )}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', alignItems: 'center' }}>
@@ -1114,6 +1108,17 @@ export default function DashboardSemaforos() {
               </tbody>
             </table>
           </div>
+          {!cargando && (
+            <PaginacionTabla
+              totalItems={reportesFiltrados.length}
+              paginaActual={paginaActual}
+              porPagina={porPagina}
+              onCambiarPagina={setPaginaActual}
+              onCambiarPorPagina={setPorPagina}
+              colorAcento="#BC955B"
+              etiquetaItem="reportes"
+            />
+          )}
         </div>
 
         {/* MODAL DE DETALLES DE SEMÁFOROS */}
@@ -1134,20 +1139,14 @@ export default function DashboardSemaforos() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
-                <div><strong>Nombre de quien reporta:</strong> {(verDetalle.jefeTurno || verDetalle.jefe_turno) ? String(verDetalle.jefeTurno || verDetalle.jefe_turno).toUpperCase() : '—'}</div>
+                <div><strong>Nombre de quien reporta:</strong> {(verDetalle.jefeTurno || verDetalle.jefe_turno) ? formatearNombrePorApellido(verDetalle.jefeTurno || verDetalle.jefe_turno) : '—'}</div>
                 <div><strong>Origen del Reporte:</strong> {verDetalle.origen || '—'}</div>
                 <div><strong>Crucero Afectado:</strong> {verDetalle.crucero?.nombre || '—'}</div>
                 <div><strong>Tipo de Falla:</strong> {obtenerTextoFalla(verDetalle)}</div>
-                <div><strong>Fecha y Hora del Siniestro:</strong> {verDetalle.horaDano ? new Date(verDetalle.horaDano).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</div>
                 <div>
                   <strong>Estado:</strong> {obtenerNombreEstado(verDetalle.estado)}
-                  {verDetalle.modificado && (
-                    <span style={{ marginLeft: '0.35rem', backgroundColor: '#FEF3C7', color: '#92400E', padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700', border: '1px solid #FCD34D', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                      <FaEdit /> Modificado (1/1)
-                    </span>
-                  )}
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}><strong>Fecha Registro:</strong> {new Date(verDetalle.createdAt).toLocaleString('es-MX')}</div>
+                <div><strong>Fecha Registro:</strong> {new Date(verDetalle.createdAt).toLocaleString('es-MX')}</div>
 
                 <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
                   <strong>Observaciones de la Falla:</strong>

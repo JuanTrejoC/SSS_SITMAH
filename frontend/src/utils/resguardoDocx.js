@@ -16,6 +16,9 @@ import {
 } from 'docx';
 import logoSitmahResguardo from '../assets/logo_sitmah_resguardo.png';
 import escudoHidalgoResguardo from '../assets/escudo_hidalgo_resguardo.png';
+import { leerVedaElectoralCacheada } from './temaGlobal';
+import { formatearNombrePorApellido } from './formatoNombre';
+import { abrirVistaPreviaDocxBlob } from './visorPdf';
 
 const FONT_FAMILY = 'Montserrat';
 const COLOR_VINO = '691B31';
@@ -302,6 +305,29 @@ function corregirSiglasYMarcas(texto) {
     [/\blogitech\b/gi, 'Logitech'],
     [/\bcisco\b/gi, 'Cisco'],
     [/\btp-?link\b/gi, 'TP-Link'],
+    [/\bhikvision\b/gi, 'Hikvision'],
+    [/\bdahua\b/gi, 'Dahua'],
+    [/\bubiquiti\b/gi, 'Ubiquiti'],
+    [/\bmikrotik\b/gi, 'MikroTik'],
+    [/\bkoblenz\b/gi, 'Koblenz'],
+    [/\bzkteco\b/gi, 'ZKTeco'],
+    [/\bcanon\b/gi, 'Canon'],
+    [/\bxerox\b/gi, 'Xerox'],
+    [/\bricoh\b/gi, 'Ricoh'],
+    [/\bkyocera\b/gi, 'Kyocera'],
+    [/\bmotorola\b/gi, 'Motorola'],
+    [/\bxiaomi\b/gi, 'Xiaomi'],
+    [/\bredmi\b/gi, 'Redmi'],
+    [/\bhuawei\b/gi, 'Huawei'],
+    [/\bhonor\b/gi, 'Honor'],
+    [/\bapple\b/gi, 'Apple'],
+    [/\biphone\b/gi, 'iPhone'],
+    [/\bipad\b/gi, 'iPad'],
+    [/\bgalaxy\b/gi, 'Galaxy'],
+    [/\bandroid\b/gi, 'Android'],
+    [/\bios\b/gi, 'iOS'],
+    [/\bmacos\b/gi, 'macOS'],
+    [/\blinux\b/gi, 'Linux'],
     [/\bwindows\b/gi, 'Windows'],
     [/\bwindows\s+(\d+)\s+pro\b/gi, 'Windows $1 Pro'],
     [/\bintel\s+core\b/gi, 'Intel Core'],
@@ -310,12 +336,33 @@ function corregirSiglasYMarcas(texto) {
     [/\|\s*almacenamiento:/gi, '| Almacenamiento:'],
     [/\belitedesk\b/gi, 'EliteDesk'],
     [/\bprodesk\b/gi, 'ProDesk'],
+    [/\bprobook\b/gi, 'ProBook'],
+    [/\belitebook\b/gi, 'EliteBook'],
     [/\boptiplex\b/gi, 'OptiPlex'],
-    [/\bthinkpad\b/gi, 'ThinkPad']
+    [/\blatitude\b/gi, 'Latitude'],
+    [/\binspiron\b/gi, 'Inspiron'],
+    [/\bvostro\b/gi, 'Vostro'],
+    [/\bthinkpad\b/gi, 'ThinkPad'],
+    [/\bthinkcentre\b/gi, 'ThinkCentre'],
+    [/\bideapad\b/gi, 'IdeaPad'],
+    [/\bpro\s+micro\b/gi, 'Pro Micro'],
+    [/\bwi-?fi\s+6\b/gi, 'Wi-Fi 6']
   ];
   for (const [regex, reemplazo] of reemplazos) {
     s = s.replace(regex, reemplazo);
   }
+
+  // Conservar en mayúsculas códigos alfanuméricos de modelo/inventario (ej. a07 -> A07, qu-1156 -> QU-1156, e221ghv -> E221GHV, ec-5191-21 -> EC-5191-21)
+  const unidadesMin = new Set(['gb', 'tb', 'mb', 'kb', 'ghz', 'mhz', 'hz', 'mp', 'mm', 'cm', 'km', 'kg', 'va', 'kva', 'mah', 'w', 'v', 'a', 'h', 'm', 's', 'g']);
+  s = s.replace(/\b(?:[a-zA-Z]+[-_]?[0-9]+[a-zA-Z0-9\-_]*|[0-9]+[-_]?[a-zA-Z]+[a-zA-Z0-9\-_]*)\b/g, (tok) => {
+    const low = tok.toLowerCase();
+    if (/^i[3579]$/.test(low)) return low; // Intel Core i3/i5/i7/i9
+    const mUnidad = low.match(/^\d+(gb|tb|mb|kb|ghz|mhz|hz|mp|mm|cm|km|kg|va|kva|mah|w|v|a|h|m|s|g)$/);
+    if (mUnidad && unidadesMin.has(mUnidad[1])) return tok;
+    if (/^\d+(a|o|er|da|do|ra|ro|to|vo|no)$/.test(low)) return tok; // ordinales ej. 1ro, 2da
+    return tok.toUpperCase();
+  });
+
   return s;
 }
 
@@ -351,6 +398,16 @@ function primeraMayuscula(texto) {
  * Aplica formato "Primera letra mayúscula, demás minúsculas" a líneas de descripción,
  * conservando intactos los códigos alfanuméricos después de Inv:/Serie:/S/N: (incluso si tienen espacios como "DP/N 0RH4CV").
  */
+function normalizarCodigoInventario(code) {
+  const c = String(code || '').trim();
+  if (!c) return 'S/N';
+  const low = c.toLowerCase().replace(/\s+/g, '');
+  if (low === 'sn' || low === 's/n' || low === 's.n' || low === 'sinnumero') return 'S/N';
+  if (low === 'ss' || low === 's/s' || low === 's.s') return 'S/S';
+  if (low === 'na' || low === 'n/a') return 'N/A';
+  return c.toUpperCase();
+}
+
 function formatearLineaDescripcion(linea) {
   const s = String(linea || '').trim();
   if (!s) return '';
@@ -358,12 +415,18 @@ function formatearLineaDescripcion(linea) {
   const prefijo = tieneVineta ? `${s[0]} ` : '';
   const cuerpo = tieneVineta ? s.slice(1).trim() : s;
 
+  // Si la línea es "Ubicación: ...", formatear el nombre del área/sede con mayúsculas propias
+  const mUbic = cuerpo.match(/^ubicaci[oó]n\s*:\s*(.+)$/i);
+  if (mUbic) {
+    return `${prefijo}Ubicación: ${capitalizarNombrePropio(mUbic[1])}`;
+  }
+
   const codigos = [];
   const protegido = cuerpo.replace(
     /((?:inv|no\.?\s*inv(?:entario)?|serie|s\/n)\s*[:.]\s*)([^,)|]+)/gi,
     (_m, label, code) => {
       const idx = codigos.length;
-      codigos.push(code.trim());
+      codigos.push(normalizarCodigoInventario(code));
       return `${label.toLowerCase()}__CODE_${idx}__`;
     }
   );
@@ -391,12 +454,13 @@ export async function generarResguardoDocx(resguardo) {
   let escudoBuffer = null;
 
   try {
+    const vedaActiva = leerVedaElectoralCacheada();
     const [resSitmah, resEscudo] = await Promise.all([
-      fetch(logoSitmahResguardo),
+      vedaActiva ? Promise.resolve(null) : fetch(logoSitmahResguardo),
       fetch(escudoHidalgoResguardo)
     ]);
-    if (resSitmah.ok) sitmahBuffer = await resSitmah.arrayBuffer();
-    if (resEscudo.ok) escudoBuffer = await resEscudo.arrayBuffer();
+    if (resSitmah?.ok) sitmahBuffer = await resSitmah.arrayBuffer();
+    if (resEscudo?.ok) escudoBuffer = await resEscudo.arrayBuffer();
   } catch (e) {
     console.warn('No se pudieron cargar los logos de cabecera para Word', e);
   }
@@ -418,7 +482,7 @@ export async function generarResguardoDocx(resguardo) {
     resguardo.existencia?.responsable ||
     ''
   ).trim();
-  const nombreResguardanteFormateado = capitalizarNombrePropio(nombreResguardanteRaw);
+  const nombreResguardanteFormateado = capitalizarNombrePropio(formatearNombrePorApellido(nombreResguardanteRaw));
 
   const cargoRaw = (
     resguardo.cargo ||
@@ -440,7 +504,7 @@ export async function generarResguardoDocx(resguardo) {
   ).trim();
   const cargoFirma = capitalizarNombrePropio(cargoRaw);
   const areaFirma = capitalizarNombrePropio(areaAdministrativaRaw);
-  const areaFormateada = primeraMayuscula(areaAdministrativaRaw);
+  const areaFormateada = capitalizarNombrePropio(areaAdministrativaRaw);
 
   const ubicacionFisicaRaw = (
     resguardo.ubicacionFisica ||
@@ -451,7 +515,7 @@ export async function generarResguardoDocx(resguardo) {
     areaAdministrativaRaw ||
     ''
   ).trim();
-  const ubicacionFormateada = primeraMayuscula(ubicacionFisicaRaw);
+  const ubicacionFormateada = capitalizarNombrePropio(ubicacionFisicaRaw);
 
   const idResguardo =
     resguardo.numeroResguardo ||
@@ -506,6 +570,11 @@ export async function generarResguardoDocx(resguardo) {
   }
   if (!numeroInventario) {
     numeroInventario = 'S/N';
+  } else {
+    numeroInventario = numeroInventario
+      .split('\n')
+      .map(l => normalizarCodigoInventario(l))
+      .join('\n');
   }
 
   // Preparar título y detalle de descripción
@@ -584,13 +653,27 @@ export async function generarResguardoDocx(resguardo) {
     detalleDesc = detalleDesc ? `${detalleDesc}\n${kitLines.join('\n')}` : kitLines.join('\n');
   }
 
+  // Observaciones / accesorios adicionales del resguardo (si no están ya incluidos en la descripción)
+  const obsRaw = String(resguardo.observaciones || '').trim();
+  if (
+    obsRaw &&
+    obsRaw !== rawDesc &&
+    !detalleDesc.toLowerCase().includes(obsRaw.toLowerCase())
+  ) {
+    const obsTieneEncabezado = /^(observaciones|accesorios|equipamiento|incluye|•|-)/i.test(obsRaw);
+    const bloqueObs = obsTieneEncabezado
+      ? obsRaw
+      : (obsRaw.includes('\n') ? `Observaciones / Accesorios:\n${obsRaw}` : `Observaciones: ${obsRaw}`);
+    detalleDesc = detalleDesc ? `${detalleDesc}\n${bloqueObs}` : bloqueObs;
+  }
+
   // Preparar líneas finales para estimar si el documento cabe holgado en 1 hoja o se adapta a 2 hojas equilibradas
   const tituloFormateado = tituloBien ? primeraMayuscula(tituloBien) : '';
   const detalleLineasFormateadas = detalleDesc
     ? detalleDesc.split('\n').map(l => formatearLineaDescripcion(l)).filter(Boolean)
     : [];
   const serieLineas = (numeroSerie || 'S/S').split('\n').map(l => l.trim()).filter(Boolean);
-  const invLineas = (numeroInventario || 'S/N').split('\n').map(l => l.trim()).filter(Boolean);
+  const invLineas = (numeroInventario || 'S/N').split('\n').map(l => normalizarCodigoInventario(l)).filter(Boolean);
 
   const lineasDescEst = estimarLineasColumna(
     [...(tituloFormateado ? [tituloFormateado] : []), ...detalleLineasFormateadas],
@@ -601,15 +684,21 @@ export async function generarResguardoDocx(resguardo) {
   const alturaTablaLineas = Math.max(lineasDescEst, lineasSerieEst, lineasInvEst);
 
   // Si la tabla supera 6 líneas visuales, el contenido + cláusulas + firmas no cabe cómodo en 1 hoja:
-  // activamos el modo 2 hojas equilibrado (Hoja 1: datos y tabla del equipo | Hoja 2: membrete + cláusulas 1-5 + firmas).
+  // activamos el modo multihoja equilibrado; si cabe en 1 hoja, optimizamos el ritmo vertical para mantener
+  // todo en 1 sola hoja conservando ~2.3 a 3.0 cm libres entre la cláusula 5 y la línea de firma.
   const usarDosHojas = alturaTablaLineas > 6;
 
-  const lineSpacingTexto = 225;
-  const espacioEntreClausulas = 65;
-  const paddingCeldaMeta = 45;
-  const paddingCeldaDetalle = 80;
-  // ~1.94 cm libres arriba de la línea de firma (200 after cláusula 5 + 160 top celda + 740 before párrafo = 1100 twips)
-  const espacioSobreFirmas = 740;
+  const lineSpacingTexto = usarDosHojas ? 225 : 210;
+  const espacioEntreClausulas = usarDosHojas ? 65 : 42;
+  const paddingCeldaMeta = usarDosHojas ? 45 : 35;
+  const paddingCeldaDetalle = usarDosHojas ? 80 : 55;
+  const afterClausula5 = usarDosHojas ? 320 : 180;
+  const margenTopFirma = usarDosHojas ? 260 : 160;
+  const margenBottomFirma = usarDosHojas ? 90 : 75;
+  // 1 hoja: ~2.3–3.0 cm libres arriba de la línea de firma; 2+ hojas: ~4.2 cm libres
+  const espacioSobreFirmas = usarDosHojas
+    ? 1800
+    : (alturaTablaLineas <= 3 ? 1360 : alturaTablaLineas <= 5 ? 1120 : 960);
 
   // Párrafos para la celda de Número de serie
   const serieParagraphs = serieLineas.length > 0 ? serieLineas.map((linea, index) =>
@@ -836,9 +925,9 @@ export async function generarResguardoDocx(resguardo) {
         properties: {
           page: {
             margin: {
-              top: usarDosHojas ? 1320 : 1220, // espacio limpio debajo del Header institucional
+              top: usarDosHojas ? 1320 : 1120, // espacio limpio debajo del Header institucional
               right: 720,  // 0.50 in
-              bottom: 760, // espacio limpio arriba del pie de página de 4 líneas
+              bottom: usarDosHojas ? 760 : 680, // espacio limpio arriba del pie de página de 4 líneas
               left: 720,   // 0.50 in
               header: 260,
               footer: 180
@@ -1159,14 +1248,11 @@ export async function generarResguardoDocx(resguardo) {
             ]
           }),
 
-          // Separador limpio y flujo continuo (todo seguido, sin títulos extra ni saltos forzados)
-          new Paragraph({ spacing: { before: 80, after: 0 } }),
-
           // 5. ADVERTENCIA Y CLÁUSULAS (1 al 5 en negrita y color vino institucional #691B31)
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 30, line: lineSpacingTexto },
+            spacing: { before: usarDosHojas ? 140 : 90, after: usarDosHojas ? 30 : 20, line: lineSpacingTexto },
             children: [
               new TextRun({
                 text: 'Este dispositivo se destina exclusivamente a actividades laborales del Sistema Integrado de Transporte Masivo de Hidalgo.',
@@ -1180,7 +1266,7 @@ export async function generarResguardoDocx(resguardo) {
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 30, line: lineSpacingTexto },
+            spacing: { before: 0, after: usarDosHojas ? 30 : 20, line: lineSpacingTexto },
             children: [
               new TextRun({
                 text: 'En caso de daño o robo, el usuario será responsable de su reposición total, cubriendo el 100% del costo.',
@@ -1194,7 +1280,7 @@ export async function generarResguardoDocx(resguardo) {
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 75, line: lineSpacingTexto },
+            spacing: { before: 0, after: usarDosHojas ? 75 : 50, line: lineSpacingTexto },
             children: [
               new TextRun({
                 text: 'Queda prohibido cualquier otro uso no autorizado.',
@@ -1229,11 +1315,11 @@ export async function generarResguardoDocx(resguardo) {
           crearClausula(
             '5.- Aceptación.',
             'Con su firma, la persona resguardante manifiesta recibir el bien descrito y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.',
-            200,
+            afterClausula5,
             true
           ),
 
-          // 6. BLOQUE DE FIRMAS ALINEADO Y CON ESPACIO AMPLIO (~2 cm) PARA FIRMA AUTÓGRAFA
+          // 6. BLOQUE DE FIRMAS ALINEADO Y ADAPTABLE A 1 HOJA O MULTIHOJA
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             columnWidths: [5400, 5400],
@@ -1246,7 +1332,7 @@ export async function generarResguardoDocx(resguardo) {
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: 160, bottom: 30, left: 80, right: 140 },
+                    margins: { top: margenTopFirma, bottom: margenBottomFirma, left: 80, right: 140 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
@@ -1267,7 +1353,7 @@ export async function generarResguardoDocx(resguardo) {
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: 160, bottom: 30, left: 140, right: 80 },
+                    margins: { top: margenTopFirma, bottom: margenBottomFirma, left: 140, right: 80 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
@@ -1287,17 +1373,18 @@ export async function generarResguardoDocx(resguardo) {
                   })
                 ]
               }),
-              // Fila 2: nombres, cargos y leyendas alineados desde arriba
+              // Fila 2: nombres, cargos y áreas alineados desde arriba
               new TableRow({
                 cantSplit: true,
                 children: [
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.TOP,
-                    margins: { top: 15, bottom: 0, left: 80, right: 140 },
+                    margins: { top: margenBottomFirma, bottom: 0, left: 80, right: 140 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
+                        keepNext: true,
                         spacing: { before: 0, after: 20, line: 220 },
                         children: [
                           new TextRun({
@@ -1312,6 +1399,7 @@ export async function generarResguardoDocx(resguardo) {
                       ...(cargoFirma ? [
                         new Paragraph({
                           alignment: AlignmentType.CENTER,
+                          keepNext: true,
                           spacing: { before: 0, after: 15, line: 220 },
                           children: [
                             new TextRun({
@@ -1326,6 +1414,7 @@ export async function generarResguardoDocx(resguardo) {
                       ...(areaFirma && areaFirma.toUpperCase() !== 'S/N' ? [
                         new Paragraph({
                           alignment: AlignmentType.CENTER,
+                          keepNext: true,
                           spacing: { before: 0, after: 20, line: 220 },
                           children: [
                             new TextRun({
@@ -1336,10 +1425,57 @@ export async function generarResguardoDocx(resguardo) {
                             })
                           ]
                         })
-                      ] : []),
+                      ] : [])
+                    ]
+                  }),
+                  new TableCell({
+                    width: { size: 50, type: WidthType.PERCENTAGE },
+                    verticalAlign: VerticalAlign.TOP,
+                    margins: { top: margenBottomFirma, bottom: 0, left: 140, right: 80 },
+                    children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
-                        spacing: { before: 15, after: 0 },
+                        keepNext: true,
+                        spacing: { before: 0, after: 20, line: 220 },
+                        children: [
+                          new TextRun({
+                            text: 'Monzalvo Muñoz Miguel Ángel',
+                            font: FONT_FAMILY,
+                            size: SIZE_BODY,
+                            bold: true,
+                            color: '000000'
+                          })
+                        ]
+                      }),
+                      new Paragraph({
+                        alignment: AlignmentType.CENTER,
+                        keepNext: true,
+                        spacing: { before: 0, after: 20, line: 220 },
+                        children: [
+                          new TextRun({
+                            text: 'Dirección de Logística e Ingeniería',
+                            font: FONT_FAMILY,
+                            size: SIZE_BODY,
+                            color: '333333'
+                          })
+                        ]
+                      })
+                    ]
+                  })
+                ]
+              }),
+              // Fila 3: leyendas inferiores siempre a la misma altura horizontal
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  new TableCell({
+                    width: { size: 50, type: WidthType.PERCENTAGE },
+                    verticalAlign: VerticalAlign.TOP,
+                    margins: { top: 40, bottom: 0, left: 80, right: 140 },
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.CENTER,
+                        spacing: { before: 0, after: 0 },
                         children: [
                           new TextRun({
                             text: 'Nombre y firma del resguardante',
@@ -1354,36 +1490,11 @@ export async function generarResguardoDocx(resguardo) {
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.TOP,
-                    margins: { top: 15, bottom: 0, left: 140, right: 80 },
+                    margins: { top: 40, bottom: 0, left: 140, right: 80 },
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
-                        spacing: { before: 0, after: 20, line: 220 },
-                        children: [
-                          new TextRun({
-                            text: 'Monzalvo Muñoz Miguel Ángel',
-                            font: FONT_FAMILY,
-                            size: SIZE_BODY,
-                            bold: true,
-                            color: '000000'
-                          })
-                        ]
-                      }),
-                      new Paragraph({
-                        alignment: AlignmentType.CENTER,
-                        spacing: { before: 0, after: 20, line: 220 },
-                        children: [
-                          new TextRun({
-                            text: 'Dirección de Logística e Ingeniería',
-                            font: FONT_FAMILY,
-                            size: SIZE_BODY,
-                            color: '333333'
-                          })
-                        ]
-                      }),
-                      new Paragraph({
-                        alignment: AlignmentType.CENTER,
-                        spacing: { before: 15, after: 0 },
+                        spacing: { before: 0, after: 0 },
                         children: [
                           new TextRun({
                             text: 'Nombre y firma de quien entrega / área responsable',
@@ -1404,19 +1515,16 @@ export async function generarResguardoDocx(resguardo) {
     ]
   });
 
-  // Generar Blob y descargar
+  // Generar Blob y abrir vista previa dentro del sistema (con botón de descarga .docx)
   const blob = await Packer.toBlob(doc);
   const nombreLimpio = nombreResguardanteRaw.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 30);
   const nombreArchivo = `Resguardo_${nombreLimpio || 'Bienes'}.docx`;
 
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nombreArchivo;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.URL.revokeObjectURL(url);
+  abrirVistaPreviaDocxBlob(
+    blob,
+    nombreArchivo,
+    `Resguardo de Bienes — ${nombreResguardanteFormateado || 'Vista previa'}`
+  );
 }
 
 /**
@@ -1529,12 +1637,25 @@ function extraerBloqueBienParaTabla(resguardo) {
     detalleDesc = detalleDesc ? `${detalleDesc}\n${kitLines.join('\n')}` : kitLines.join('\n');
   }
 
+  const obsRaw = String(resguardo.observaciones || '').trim();
+  if (
+    obsRaw &&
+    obsRaw !== rawDesc &&
+    !detalleDesc.toLowerCase().includes(obsRaw.toLowerCase())
+  ) {
+    const obsTieneEncabezado = /^(observaciones|accesorios|equipamiento|incluye|•|-)/i.test(obsRaw);
+    const bloqueObs = obsTieneEncabezado
+      ? obsRaw
+      : (obsRaw.includes('\n') ? `Observaciones / Accesorios:\n${obsRaw}` : `Observaciones: ${obsRaw}`);
+    detalleDesc = detalleDesc ? `${detalleDesc}\n${bloqueObs}` : bloqueObs;
+  }
+
   const tituloFormateado = primeraMayuscula(tituloBien);
   const detalleLineas = detalleDesc
     ? detalleDesc.split('\n').map(l => formatearLineaDescripcion(l)).filter(Boolean)
     : [];
   const serieLineas = (numeroSerie || 'S/S').split('\n').map(l => l.trim()).filter(Boolean);
-  const invLineas = (numeroInventario || 'S/N').split('\n').map(l => l.trim()).filter(Boolean);
+  const invLineas = (numeroInventario || 'S/N').split('\n').map(l => normalizarCodigoInventario(l)).filter(Boolean);
 
   return {
     folio: resguardo.id ? String(resguardo.id).padStart(4, '0') : '0000',
@@ -1573,12 +1694,13 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
   let sitmahBuffer = null;
   let escudoBuffer = null;
   try {
+    const vedaActiva = leerVedaElectoralCacheada();
     const [resSitmah, resEscudo] = await Promise.all([
-      fetch(logoSitmahResguardo),
+      vedaActiva ? Promise.resolve(null) : fetch(logoSitmahResguardo),
       fetch(escudoHidalgoResguardo)
     ]);
-    if (resSitmah.ok) sitmahBuffer = await resSitmah.arrayBuffer();
-    if (resEscudo.ok) escudoBuffer = await resEscudo.arrayBuffer();
+    if (resSitmah?.ok) sitmahBuffer = await resSitmah.arrayBuffer();
+    if (resEscudo?.ok) escudoBuffer = await resEscudo.arrayBuffer();
   } catch (e) {
     console.warn('No se pudieron cargar los logos de cabecera para Word consolidado', e);
   }
@@ -1590,15 +1712,15 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
   const cargoRaw = (persona?.cargo || listaResguardos[0]?.cargo || '').trim();
   const areaRaw = (persona?.direccion || listaResguardos[0]?.direccion || listaResguardos[0]?.area || '').trim();
 
-  const nombreFormateado = capitalizarNombrePropio(nombreRaw);
+  const nombreFormateado = capitalizarNombrePropio(formatearNombrePorApellido(nombreRaw));
   const cargoFormateado = primeraMayuscula(cargoRaw);
-  const areaFormateada = primeraMayuscula(areaRaw);
+  const areaFormateada = capitalizarNombrePropio(areaRaw);
   const cargoFirma = capitalizarNombrePropio(cargoRaw);
   const areaFirma = capitalizarNombrePropio(areaRaw);
 
   const bloques = listaResguardos.map(r => extraerBloqueBienParaTabla(r));
   const ubicacionRaw = bloques.find(b => b.ubicacion)?.ubicacion || areaRaw;
-  const ubicacionFormateada = primeraMayuscula(ubicacionRaw);
+  const ubicacionFormateada = capitalizarNombrePropio(ubicacionRaw);
 
   const foliosUnicos = [...new Set(bloques.map(b => b.folio))];
   const numeroResguardo = foliosUnicos.length <= 4
@@ -1613,12 +1735,17 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
   }, 0);
 
   const usarDosHojas = totalLineasEst > 6;
-  const lineSpacingTexto = 225;
-  const espacioEntreClausulas = 65;
-  const paddingCeldaMeta = 45;
-  const paddingCeldaDetalle = 70;
-  // ~1.94 cm libres arriba de la línea de firma (200 after cláusula 5 + 160 top celda + 740 before párrafo = 1100 twips)
-  const espacioSobreFirmas = 740;
+  const lineSpacingTexto = usarDosHojas ? 225 : 210;
+  const espacioEntreClausulas = usarDosHojas ? 65 : 42;
+  const paddingCeldaMeta = usarDosHojas ? 45 : 35;
+  const paddingCeldaDetalle = usarDosHojas ? 70 : 50;
+  const afterClausula5 = usarDosHojas ? 320 : 180;
+  const margenTopFirma = usarDosHojas ? 260 : 160;
+  const margenBottomFirma = usarDosHojas ? 90 : 75;
+  // 1 hoja: ~2.3–3.0 cm libres arriba de la línea de firma; 2+ hojas: ~4.2 cm libres
+  const espacioSobreFirmas = usarDosHojas
+    ? 1800
+    : (totalLineasEst <= 3 ? 1360 : totalLineasEst <= 5 ? 1120 : 960);
 
   const bordeSolido = { style: BorderStyle.SINGLE, size: 6, color: '333333' };
   const sinBordes = {
@@ -1769,9 +1896,9 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
         properties: {
           page: {
             margin: {
-              top: 1280,
+              top: usarDosHojas ? 1280 : 1120,
               right: 720,
-              bottom: 760,
+              bottom: usarDosHojas ? 760 : 680,
               left: 720,
               header: 260,
               footer: 180
@@ -1915,30 +2042,29 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
               ...filasBienes
             ]
           }),
-          new Paragraph({ spacing: { before: 80, after: 0 } }),
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 30, line: lineSpacingTexto },
+            spacing: { before: usarDosHojas ? 140 : 90, after: usarDosHojas ? 30 : 20, line: lineSpacingTexto },
             children: [new TextRun({ text: 'Este dispositivo se destina exclusivamente a actividades laborales del Sistema Integrado de Transporte Masivo de Hidalgo.', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '111111' })]
           }),
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 30, line: lineSpacingTexto },
+            spacing: { before: 0, after: usarDosHojas ? 30 : 20, line: lineSpacingTexto },
             children: [new TextRun({ text: 'En caso de daño o robo, el usuario será responsable de su reposición total, cubriendo el 100% del costo.', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '111111' })]
           }),
           new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
             keepLines: true,
-            spacing: { before: 0, after: 75, line: lineSpacingTexto },
+            spacing: { before: 0, after: usarDosHojas ? 75 : 50, line: lineSpacingTexto },
             children: [new TextRun({ text: 'Queda prohibido cualquier otro uso no autorizado.', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '111111' })]
           }),
           crearClausula('1.- Cláusula de resguardo, custodia y conservación.', 'La persona resguardante se compromete a mantener en buen estado físico y de funcionamiento el equipo tecnológico, sus componentes y accesorios, procurando su uso adecuado, limpieza, conservación y protección, y destinándolo exclusivamente al cumplimiento de las actividades institucionales del área de adscripción.'),
           crearClausula('2.- Ubicación y prohibición de movimiento.', 'El equipo deberá permanecer en la ubicación señalada en el presente resguardo. Queda prohibido moverlo, reubicarlo, intercambiarlo, prestarlo, cederlo, retirarlo o transferirlo, así como separar o modificar sus componentes y accesorios, sin autorización previa y por escrito de las instancias administrativas competentes.'),
           crearClausula('3.- Reporte de incidencias.', 'La persona resguardante deberá informar oportunamente cualquier falla, daño, deterioro, extravío o robo. Asimismo, deberá abstenerse de realizar reparaciones, modificaciones o intervenciones técnicas por cuenta propia o mediante personal no autorizado.'),
           crearClausula('4.- Autorización y actualización.', 'Todo cambio de ubicación, asignación de usuario, sustitución o modificación de los bienes deberá contar previamente con autorización y quedar documentado, realizando la actualización del inventario y del resguardo correspondiente.', espacioEntreClausulas, usarDosHojas),
-          crearClausula('5.- Aceptación.', 'Con su firma, la persona resguardante manifiesta recibir los bienes descritos y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.', 200, true),
+          crearClausula('5.- Aceptación.', 'Con su firma, la persona resguardante manifiesta recibir los bienes descritos y conocer y aceptar las obligaciones de uso, custodia, conservación y cuidado, así como las restricciones establecidas en el presente documento. El incumplimiento se hará del conocimiento de las instancias administrativas competentes para los efectos que correspondan conforme a la normatividad aplicable.', afterClausula5, true),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             columnWidths: [5400, 5400],
@@ -1950,13 +2076,13 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: 160, bottom: 30, left: 80, right: 140 },
+                    margins: { top: margenTopFirma, bottom: margenBottomFirma, left: 80, right: 140 },
                     children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: espacioSobreFirmas, after: 0 }, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
                   }),
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.BOTTOM,
-                    margins: { top: 160, bottom: 30, left: 140, right: 80 },
+                    margins: { top: margenTopFirma, bottom: margenBottomFirma, left: 140, right: 80 },
                     children: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: espacioSobreFirmas, after: 0 }, children: [new TextRun({ text: '___________________________', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] })]
                   })
                 ]
@@ -1967,22 +2093,41 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.TOP,
-                    margins: { top: 15, bottom: 0, left: 80, right: 140 },
+                    margins: { top: margenBottomFirma, bottom: 0, left: 80, right: 140 },
                     children: [
-                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: nombreFormateado || 'Nombre y firma del resguardante', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] }),
-                      ...(cargoFirma ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 15, line: 220 }, children: [new TextRun({ text: cargoFirma, font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] })] : []),
-                      ...(areaFirma && areaFirma.toUpperCase() !== 'S/N' ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: areaFirma, font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] })] : []),
-                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 15, after: 0 }, children: [new TextRun({ text: 'Nombre y firma del resguardante', font: FONT_FAMILY, size: SIZE_SIGN_SUB, color: '64748B' })] })
+                      new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: nombreFormateado || 'Nombre y firma del resguardante', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] }),
+                      ...(cargoFirma ? [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 0, after: 15, line: 220 }, children: [new TextRun({ text: cargoFirma, font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] })] : []),
+                      ...(areaFirma && areaFirma.toUpperCase() !== 'S/N' ? [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: areaFirma, font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] })] : [])
                     ]
                   }),
                   new TableCell({
                     width: { size: 50, type: WidthType.PERCENTAGE },
                     verticalAlign: VerticalAlign.TOP,
-                    margins: { top: 15, bottom: 0, left: 140, right: 80 },
+                    margins: { top: margenBottomFirma, bottom: 0, left: 140, right: 80 },
                     children: [
-                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: 'Monzalvo Muñoz Miguel Ángel', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] }),
-                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: 'Dirección de Logística e Ingeniería', font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] }),
-                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 15, after: 0 }, children: [new TextRun({ text: 'Nombre y firma de quien entrega / área responsable', font: FONT_FAMILY, size: SIZE_SIGN_SUB, color: '64748B' })] })
+                      new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: 'Monzalvo Muñoz Miguel Ángel', font: FONT_FAMILY, size: SIZE_BODY, bold: true, color: '000000' })] }),
+                      new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 0, after: 20, line: 220 }, children: [new TextRun({ text: 'Dirección de Logística e Ingeniería', font: FONT_FAMILY, size: SIZE_BODY, color: '333333' })] })
+                    ]
+                  })
+                ]
+              }),
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  new TableCell({
+                    width: { size: 50, type: WidthType.PERCENTAGE },
+                    verticalAlign: VerticalAlign.TOP,
+                    margins: { top: 40, bottom: 0, left: 80, right: 140 },
+                    children: [
+                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [new TextRun({ text: 'Nombre y firma del resguardante', font: FONT_FAMILY, size: SIZE_SIGN_SUB, color: '64748B' })] })
+                    ]
+                  }),
+                  new TableCell({
+                    width: { size: 50, type: WidthType.PERCENTAGE },
+                    verticalAlign: VerticalAlign.TOP,
+                    margins: { top: 40, bottom: 0, left: 140, right: 80 },
+                    children: [
+                      new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [new TextRun({ text: 'Nombre y firma de quien entrega / área responsable', font: FONT_FAMILY, size: SIZE_SIGN_SUB, color: '64748B' })] })
                     ]
                   })
                 ]
@@ -1998,12 +2143,9 @@ export async function generarResguardoConsolidadoDocx(persona, listaResguardos =
   const nombreLimpio = nombreRaw.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 30);
   const nombreArchivo = `Resguardo_Consolidado_${nombreLimpio || 'Bienes'}.docx`;
 
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nombreArchivo;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.URL.revokeObjectURL(url);
+  abrirVistaPreviaDocxBlob(
+    blob,
+    nombreArchivo,
+    `Resguardo Consolidado (${listaResguardos.length} bienes) — ${nombreFormateado || 'Vista previa'}`
+  );
 }

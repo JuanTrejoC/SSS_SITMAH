@@ -2,6 +2,7 @@ const { z } = require('zod');
 const bcrypt = require('bcrypt');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const usuarioSchema = z.object({
   username: z.string().min(3, 'El usuario debe tener al menos 3 caracteres').max(50),
@@ -13,7 +14,10 @@ const usuarioSchema = z.object({
 
 function sinPassword(usuario) {
   const { passwordHash, ...resto } = usuario;
-  return resto;
+  return {
+    ...resto,
+    nombre: resto.nombre ? formatearNombrePorApellido(resto.nombre) : resto.nombre
+  };
 }
 
 async function listar(req, res) {
@@ -60,7 +64,7 @@ async function crear(req, res) {
         username: usernameNormalizado,
         email: emailNormalizado,
         passwordHash,
-        nombre: nombre.trim(),
+        nombre: formatearNombrePorApellido(nombre),
         rol: rolAsignado
       },
     });
@@ -124,6 +128,10 @@ async function actualizar(req, res) {
     if (existeUsername) {
       return fail(res, 'El nombre de usuario (login) ya está en uso', 400);
     }
+  }
+
+  if (data.nombre) {
+    data.nombre = formatearNombrePorApellido(data.nombre);
   }
 
   if (data.rol) {

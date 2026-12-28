@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import SearchableSelect from './SearchableSelect';
 import PersonalAutocomplete from './PersonalAutocomplete';
 import { CARGOS_NORMALIZADOS, DIRECCIONES_SITMAH } from '../data/personalSitmah';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 
 export default function ModalAsignacionEquipo({ isOpen, onClose, reporteId, onSuccess }) {
   const { user } = useAuth();
@@ -276,7 +277,7 @@ export default function ModalAsignacionEquipo({ isOpen, onClose, reporteId, onSu
                   placeholder='-- Ninguno --'
                   options={[{ value: '', label: '-- Ninguno --' }, ...equiposActivos.map(eq => ({
                     value: eq.id,
-                    label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? eq.responsable.toUpperCase() : 'Sin asignar'}`,
+                    label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? formatearNombrePorApellido(eq.responsable) : 'Sin asignar'}`,
                     searchTerms: [eq.tipo, eq.marca, eq.modelo, eq.numeroInventario, eq.numeroSerie, eq.responsable].filter(Boolean)
                   }))]}
                 />

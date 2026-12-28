@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const modelos = {
   areas: { model: () => prisma.area, nombre: 'Área' },
@@ -72,14 +73,15 @@ async function eliminar(req, res) {
 
 async function listarCorreos(req, res) {
   const items = await prisma.correoNotificacion.findMany({ orderBy: { id: 'asc' } });
-  ok(res, items);
+  ok(res, items.map(i => ({ ...i, nombre: i.nombre ? formatearNombrePorApellido(i.nombre) : i.nombre })));
 }
 
 async function crearCorreo(req, res) {
   const parsed = correoSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
 
-  const item = await prisma.correoNotificacion.create({ data: parsed.data });
+  const data = { ...parsed.data, nombre: formatearNombrePorApellido(parsed.data.nombre) };
+  const item = await prisma.correoNotificacion.create({ data });
   ok(res, item, 201);
 }
 
@@ -88,7 +90,9 @@ async function actualizarCorreo(req, res) {
   const parsed = correoSchema.partial().safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
 
-  const item = await prisma.correoNotificacion.update({ where: { id }, data: parsed.data });
+  const data = { ...parsed.data };
+  if (data.nombre) data.nombre = formatearNombrePorApellido(data.nombre);
+  const item = await prisma.correoNotificacion.update({ where: { id }, data });
   ok(res, item);
 }
 

@@ -10,10 +10,12 @@ import AtencionReporte from '../components/AtencionReporte'
 import ModalAsignacionEquipo from '../components/ModalAsignacionEquipo'
 import ModalReemplazoEquipo from '../components/ModalReemplazoEquipo'
 import VisorFotoModal from '../components/VisorFotoModal'
+import PaginacionTabla from '../components/PaginacionTabla'
 import { marcarNotificacionLeida, notificarCambioReporte } from '../utils/notificacionesLeidas'
 import { obtenerRangoSemanaTexto } from '../utils/dateUtils'
 import { generarReporteEjecutivoOficinaPDF } from '../utils/reporteEjecutivoPdf'
 import { formatearCategoriaOtro } from '../utils/categoriaOtro'
+import { formatearNombrePorApellido } from '../utils/formatoNombre'
 
 export default function DashboardOficinas() {
   const { user } = useAuth()
@@ -46,6 +48,8 @@ export default function DashboardOficinas() {
   const [fotoAmpliada, setFotoAmpliada] = useState(null)
 
   const [modalAsignacionAbierto, setModalAsignacionAbierto] = useState(false)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const [porPagina, setPorPagina] = useState(25)
 
 
 
@@ -241,7 +245,7 @@ export default function DashboardOficinas() {
     if (!user?.token) return
     setCargando(true)
     try {
-      let url = `${API_BASE_URL}/api/admin/reportes/oficina?limit=100`
+      let url = `${API_BASE_URL}/api/admin/reportes/oficina?limit=5000`
       if (tipoFiltroFecha === 'dia' && diaFiltro) {
         url += `&dia=${diaFiltro}`
       } else if (tipoFiltroFecha === 'semana' && semanaFiltro) {
@@ -272,6 +276,13 @@ export default function DashboardOficinas() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarReportes()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
+
+  useEffect(() => {
+    const onSincronizado = () => cargarReportes()
+    window.addEventListener('sitmah:reporte-sincronizado', onSincronizado)
+    return () => window.removeEventListener('sitmah:reporte-sincronizado', onSincronizado)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro])
 
@@ -533,6 +544,7 @@ export default function DashboardOficinas() {
       if (estadoFiltro !== 'Todos') {
         const mapEstado = { 'Pendiente': 'abierto', 'En Proceso': 'en_proceso', 'Resuelto': 'resuelto', 'Sin Firma': 'resuelto' }
         if (mapEstado[estadoFiltro]) url += `estado=${mapEstado[estadoFiltro]}&`
+        if (estadoFiltro === 'Sin Firma') url += `sinFirma=true&`
       }
       if (prioridadFiltro !== 'Todas') url += `prioridad=${prioridadFiltro.toLowerCase()}&`
       if (busqueda) url += `keyword=${encodeURIComponent(busqueda)}&`
@@ -593,13 +605,23 @@ export default function DashboardOficinas() {
       (estadoFiltro === 'Pendiente' && r.estado === 'abierto') ||
       (estadoFiltro === 'En Proceso' && r.estado === 'en_proceso') ||
       (estadoFiltro === 'Resuelto' && r.estado === 'resuelto') ||
-      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !r.firmaSatisfaccion)
+      (estadoFiltro === 'Sin Firma' && r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion))
 
     const coincidePrioridad = prioridadFiltro === 'Todas' ||
       r.prioridad?.toLowerCase() === prioridadFiltro.toLowerCase()
 
     return coincideBusqueda && coincideEstado && coincidePrioridad
   })
+
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, estadoFiltro, prioridadFiltro, tipoFiltroFecha, diaFiltro, semanaFiltro, mesFiltro, anioFiltro, porPagina])
+
+  const reportesPaginados = useMemo(() => {
+    if (porPagina === 0) return reportesFiltrados
+    const inicio = (paginaActual - 1) * porPagina
+    return reportesFiltrados.slice(inicio, inicio + porPagina)
+  }, [reportesFiltrados, paginaActual, porPagina])
 
   // ✅ COLORES DE PRIORIDAD
   const obtenerEstiloPrioridad = (prioridad) => {
@@ -1041,7 +1063,7 @@ export default function DashboardOficinas() {
                     </td>
                   </tr>
                 ) : (
-                  reportesFiltrados.map(r => {
+                  reportesPaginados.map(r => {
                     const estiloPri = obtenerEstiloPrioridad(r.prioridad)
                     return (
                       <tr
@@ -1057,7 +1079,7 @@ export default function DashboardOficinas() {
                           {r.createdAt ? new Date(r.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', fontWeight: '600', color: '#111827' }}>
-                          {(r.solicitante || '').toUpperCase()}
+                          {formatearNombrePorApellido(r.solicitante || '')}
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#4B5563' }}>
                           <div>{r.area?.nombre || '—'}</div>
@@ -1095,8 +1117,8 @@ export default function DashboardOficinas() {
                                   position: 'top-end',
                                   icon: 'info',
                                   title: nuevoEstado === 'en_proceso'
-                                    ? 'Registra la atención y guarda en Proceso (Falta firma) en el detalle'
-                                    : 'Captura la evidencia y firma de conformidad para cerrar como Resuelto',
+                                    ? 'Registra quién atiende y guarda en Proceso en el detalle (sin foto obligatoria)'
+                                    : 'Captura la fotografía de evidencia y firma de conformidad para cerrar como Resuelto',
                                   showConfirmButton: false,
                                   timer: 3500
                                 });
@@ -1117,10 +1139,10 @@ export default function DashboardOficinas() {
                             }}
                           >
                             <option value="abierto">Pendiente</option>
-                            <option value="en_proceso">En Proceso (Falta firma)</option>
+                            <option value="en_proceso">En Proceso</option>
                             <option value="resuelto">Resuelto</option>
                           </select>
-                          {r.estado === 'resuelto' && !r.firmaSatisfaccion && (
+                          {r.estado === 'resuelto' && !(r.tieneFirma || r.firmaSatisfaccion) && (
                             <div style={{ marginTop: '0.25rem' }}>
                               <button
                                 type="button"
@@ -1194,6 +1216,17 @@ export default function DashboardOficinas() {
               </tbody>
             </table>
           </div>
+          {!cargando && (
+            <PaginacionTabla
+              totalItems={reportesFiltrados.length}
+              paginaActual={paginaActual}
+              porPagina={porPagina}
+              onCambiarPagina={setPaginaActual}
+              onCambiarPorPagina={setPorPagina}
+              colorAcento="#691B31"
+              etiquetaItem="reportes"
+            />
+          )}
         </div>
 
         {/* MODAL DE DETALLES */}
@@ -1214,7 +1247,7 @@ export default function DashboardOficinas() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', fontSize: '0.9rem', color: '#374151' }}>
-                <div><strong>Solicitante:</strong> {(verDetalle.solicitante || '').toUpperCase()}</div>
+                <div><strong>Solicitante:</strong> {formatearNombrePorApellido(verDetalle.solicitante || '')}</div>
                 <div><strong>Cargo:</strong> {verDetalle.cargo?.nombre || '—'}</div>
                 <div><strong>Correo:</strong> {verDetalle.email}</div>
                 <div><strong>Teléfono:</strong> {verDetalle.telefono || '—'}</div>
@@ -1241,7 +1274,7 @@ export default function DashboardOficinas() {
                   <div style={{ gridColumn: '1 / -1' }}><strong>Fecha Resolución:</strong> {new Date(verDetalle.fechaResolucion).toLocaleString()}</div>
                 )}
                 {verDetalle.atendidoPor && (
-                  <div style={{ gridColumn: '1 / -1' }}><strong>Atendido por:</strong> {verDetalle.atendidoPor.nombre} ({verDetalle.atendidoPor.username})</div>
+                  <div style={{ gridColumn: '1 / -1' }}><strong>Atendido por:</strong> {formatearNombrePorApellido(verDetalle.atendidoPor.nombre)} ({verDetalle.atendidoPor.username})</div>
                 )}
                 <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
                   <strong>Descripción del Incidente:</strong>

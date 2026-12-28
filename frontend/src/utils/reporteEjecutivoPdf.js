@@ -5,6 +5,9 @@ import Chart from 'chart.js/auto'
 import logoSitrachSrc from '../assets/logoSSS_hd.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
 import { obtenerRangoSemanaTexto } from './dateUtils'
+import { formatearNombrePorApellido } from './formatoNombre'
+import { leerVedaElectoralCacheada } from './temaGlobal'
+import { abrirVistaPreviaPdf } from './visorPdf'
 
 /**
  * Carga una imagen a Base64 o HTMLImageElement para jsPDF
@@ -337,6 +340,241 @@ export async function generarGraficaDonaBase64({ resueltos, enProceso, pendiente
 }
 
 /**
+ * Renderiza el diagrama de flujo Sankey (Origen -> Prioridad -> Estatus) en un Canvas 3x de alta nitidez
+ * con los mismos colores fijos institucionales que la vista de Estadísticas.
+ */
+function generarGraficaFlujoSankeyBase64(flujo, total) {
+  if (!flujo || !total || total <= 0) return null
+
+  const scale = 3
+  const W = 720
+  const H = 228
+  const canvas = document.createElement('canvas')
+  canvas.width = W * scale
+  canvas.height = H * scale
+  const ctx = canvas.getContext('2d')
+  ctx.scale(scale, scale)
+
+  // Fondo blanco limpio
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, 0, W, H)
+
+  const headerY = 16
+  const topY = 32
+  const padBot = 16
+  const colX = [178, 368, 558]
+  const nodeW = 13
+  const gap = 11
+
+  const paletaOrigen = ['#691B31', '#BC955B', '#4B5563', '#8C2D46', '#9A743B']
+  const colColors = {
+    'Tecnológicos': '#691B31',
+    'Semáforos': '#BC955B',
+    'Infraestructura': '#4B5563',
+    'alta': '#DC2626',
+    'media': '#D97706',
+    'baja': '#2563EB',
+    'resuelto': '#16A34A',
+    'en_proceso': '#D97706',
+    'abierto': '#DC2626'
+  }
+  const colLabels = {
+    'Tecnológicos': 'Tecnológicos',
+    'Semáforos': 'Semáforos',
+    'Infraestructura': 'Infraestructura',
+    'alta': 'Alta',
+    'media': 'Media',
+    'baja': 'Baja',
+    'resuelto': 'Resueltos',
+    'en_proceso': 'En Proceso',
+    'abierto': 'Pendientes'
+  }
+
+  const drawRoundedRect = (x, y, w, h, r) => {
+    const rad = Math.min(r, w / 2, h / 2)
+    ctx.beginPath()
+    ctx.moveTo(x + rad, y)
+    ctx.lineTo(x + w - rad, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+    ctx.lineTo(x + w, y + h - rad)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+    ctx.lineTo(x + rad, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+    ctx.lineTo(x, y + rad)
+    ctx.quadraticCurveTo(x, y, x + rad, y)
+    ctx.closePath()
+  }
+
+  const layoutCol = (items, x, usarPaletaDinamica = false) => {
+    const activos = (items || []).filter(i => i.value > 0)
+    const usableH = H - topY - padBot - Math.max(activos.length - 1, 0) * gap
+    const sum = activos.reduce((a, b) => a + b.value, 0) || 1
+    const minH = Math.min(20, usableH / Math.max(activos.length, 1))
+
+    // Calcular alturas respetando minH y reajustando el excedente para que NUNCA se desborde ni se corte abajo
+    const heights = activos.map(item => Math.max(minH, (item.value / sum) * usableH))
+    const totalRaw = heights.reduce((a, b) => a + b, 0)
+    if (totalRaw > usableH) {
+      const exceso = totalRaw - usableH
+      const holguraTotal = heights.reduce((a, h) => a + Math.max(0, h - minH), 0)
+      if (holguraTotal > 0) {
+        for (let i = 0; i < heights.length; i++) {
+          const holgura = Math.max(0, heights[i] - minH)
+          heights[i] -= (holgura / holguraTotal) * exceso
+        }
+      }
+    }
+
+    let y = topY
+    const map = {}
+    activos.forEach((item, idx) => {
+      const h = heights[idx]
+      const rawLabel = colLabels[item.id] || item.label || item.id
+      map[item.id] = {
+        id: item.id,
+        label: rawLabel,
+        shortLabel: rawLabel.length > 23 ? `${rawLabel.slice(0, 22)}…` : rawLabel,
+        value: item.value,
+        x,
+        y,
+        h,
+        color: colColors[item.id] || (usarPaletaDinamica ? paletaOrigen[idx % paletaOrigen.length] : '#691B31'),
+        outOffset: 0,
+        inOffset: 0
+      }
+      y += h + gap
+    })
+    return map
+  }
+
+  const c0 = layoutCol(flujo.origenes || [], colX[0], true)
+  const c1 = layoutCol(flujo.prioridades || [], colX[1], false)
+  const c2 = layoutCol(flujo.estados || [], colX[2], false)
+
+  // Encabezados de columna
+  ctx.font = '600 11px Arial, Helvetica, sans-serif'
+  ctx.fillStyle = '#64748B'
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'right'
+  ctx.fillText(flujo.etiquetaColumnaOrigen || 'Módulo', colX[0] + nodeW, headerY)
+  ctx.textAlign = 'center'
+  ctx.fillText('Prioridad', colX[1] + nodeW / 2, headerY)
+  ctx.textAlign = 'left'
+  ctx.fillText('Estatus', colX[2], headerY)
+
+  // Dibujar cintas Bézier translúcidas
+  const drawRibbons = (links, fromMap, toMap) => {
+    (links || []).forEach(l => {
+      const src = fromMap[l.from]
+      const dst = toMap[l.to]
+      if (!src || !dst || l.value <= 0) return
+
+      const srcThick = (l.value / src.value) * src.h
+      const dstThick = (l.value / dst.value) * dst.h
+
+      const y0Top = src.y + src.outOffset
+      const y0Bot = y0Top + srcThick
+      src.outOffset += srcThick
+
+      const y1Top = dst.y + dst.inOffset
+      const y1Bot = y1Top + dstThick
+      dst.inOffset += dstThick
+
+      const x0 = src.x + nodeW
+      const x1 = dst.x
+      const cx = (x0 + x1) / 2
+
+      ctx.save()
+      ctx.globalAlpha = 0.23
+      ctx.fillStyle = src.color
+      ctx.beginPath()
+      ctx.moveTo(x0, y0Top)
+      ctx.bezierCurveTo(cx, y0Top, cx, y1Top, x1, y1Top)
+      ctx.lineTo(x1, y1Bot)
+      ctx.bezierCurveTo(cx, y1Bot, cx, y0Bot, x0, y0Bot)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    })
+  }
+
+  drawRibbons(flujo.linksOrigenPrioridad, c0, c1)
+  drawRibbons(flujo.linksPrioridadEstado, c1, c2)
+
+  // Nodos columna izquierda (Origen)
+  Object.values(c0).forEach(n => {
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 3.5)
+    ctx.fillStyle = n.color
+    ctx.fill()
+
+    const midY = n.y + n.h / 2
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#0F172A'
+    ctx.fillText(n.shortLabel, n.x - 10, midY - 6.5)
+
+    ctx.font = '500 10.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#64748B'
+    ctx.fillText(`${n.value} (${Math.round((n.value / total) * 100)}%)`, n.x - 10, midY + 7.5)
+  })
+
+  // Nodos columna central (Prioridad con píldora blanca)
+  Object.values(c1).forEach(n => {
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 3.5)
+    ctx.fillStyle = n.color
+    ctx.fill()
+
+    const pillText = `${n.label}: ${n.value}`
+    ctx.font = 'bold 10.5px Arial, Helvetica, sans-serif'
+    const textW = ctx.measureText(pillText).width
+    const pillW = Math.max(70, textW + 18)
+    const pillH = 21
+    const pillX = n.x + nodeW / 2 - pillW / 2
+    const pillY = n.y + n.h / 2 - pillH / 2
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.12)'
+    ctx.shadowBlur = 4
+    ctx.shadowOffsetY = 1
+    drawRoundedRect(pillX, pillY, pillW, pillH, 4.5)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fill()
+    ctx.restore()
+
+    drawRoundedRect(pillX, pillY, pillW, pillH, 4.5)
+    ctx.strokeStyle = '#E2E8F0'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#0F172A'
+    ctx.fillText(pillText, n.x + nodeW / 2, n.y + n.h / 2 + 0.5)
+  })
+
+  // Nodos columna derecha (Estatus)
+  Object.values(c2).forEach(n => {
+    drawRoundedRect(n.x, n.y, nodeW, n.h, 3.5)
+    ctx.fillStyle = n.color
+    ctx.fill()
+
+    const midY = n.y + n.h / 2
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#0F172A'
+    ctx.fillText(n.label, n.x + nodeW + 10, midY - 6.5)
+
+    ctx.font = '500 10.5px Arial, Helvetica, sans-serif'
+    ctx.fillStyle = '#64748B'
+    ctx.fillText(`${n.value} (${Math.round((n.value / total) * 100)}%)`, n.x + nodeW + 10, midY + 7.5)
+  })
+
+  return canvas.toDataURL('image/png')
+}
+
+/**
  * Dibuja la sección ejecutiva con la gráfica de dona y las 3 tarjetas de KPI (Estatus)
  */
 async function dibujarSeccionGraficaEstatus(doc, startY, reportes, tituloSeccion = 'I. ESTATUS GENERAL DE ATENCIÓN DE INCIDENCIAS') {
@@ -487,7 +725,7 @@ async function dibujarSeccionGraficaEstatus(doc, startY, reportes, tituloSeccion
 export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -579,7 +817,7 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
     const bodyDetalle = reportes.map((r, idx) => [
       String(idx + 1),
       r.folio || `RT-${r.id}`,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.area?.nombre || '—',
       r.equipo || 'General',
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase()
@@ -630,7 +868,11 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Tecnologico_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Tecnologico_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Tecnológicos'
+  )
 }
 
 /**
@@ -641,7 +883,7 @@ export async function generarReporteEjecutivoOficinaPDF(reportes, meta = {}) {
 export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -801,7 +1043,11 @@ export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Semaforos_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Semaforos_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Semáforos'
+  )
 }
 
 /**
@@ -812,7 +1058,7 @@ export async function generarReporteEjecutivoSemaforoPDF(reportes, meta = {}) {
 export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -904,7 +1150,7 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
     const bodyDetalle = reportes.map((r, idx) => [
       String(idx + 1),
       r.folio || `RI-${r.id}`,
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.sede?.nombre || '—',
       r.equipo || 'Infraestructura',
       (r.estado || 'Abierto').replace('_', ' ').toUpperCase()
@@ -955,7 +1201,11 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
   }
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Infraestructura_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Infraestructura_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo — Infraestructura'
+  )
 }
 
 /**
@@ -966,7 +1216,7 @@ export async function generarReporteEjecutivoInfraestructuraPDF(reportes, meta =
 export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOficina = [], reportesSemaforo = [], meta = {} }) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -1118,7 +1368,11 @@ export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOfici
   })
 
   agregarPiesDePagina(doc)
-  doc.save(`Reporte_Ejecutivo_Semanal_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Reporte_Ejecutivo_Semanal_${periodoTexto.replace(/[\s\(\),/]+/g, '_')}.pdf`,
+    'Reporte Ejecutivo Semanal'
+  )
 }
 
 /**
@@ -1130,7 +1384,7 @@ export async function generarReporteEjecutivoSemanalCombinadoPDF({ reportesOfici
 export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   const doc = new jsPDF('portrait', 'mm', 'letter')
   const [logoSitrach, logoHidalgo] = await Promise.all([
-    loadImg(logoSitrachSrc),
+    leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImg(logoSitrachSrc),
     loadImg(escudoHidalgoSrc)
   ])
 
@@ -1210,6 +1464,15 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
   const etiquetaSlaPdfCorta = slaEsHabilPdf ? `${slaMetaHorasPdf}h háb.` : `${slaMetaHorasPdf}h`
   const etiquetaSlaPdfLarga = slaEsHabilPdf ? `${slaMetaHorasPdf} HRS HÁBILES` : `${slaMetaHorasPdf} HRS`
 
+  const mttrMinPdf = kpis.mttrMin != null
+    ? Number(kpis.mttrMin)
+    : Math.round((Number(kpis.mttrHoras) || 0) * 60)
+  const mttrTextoPdf = !mttrMinPdf || mttrMinPdf <= 0
+    ? `0 ${slaEsHabilPdf ? 'min háb.' : 'min'}`
+    : mttrMinPdf < 60
+      ? `${mttrMinPdf} ${slaEsHabilPdf ? 'min háb.' : 'min'}`
+      : `${Math.round((mttrMinPdf / 60) * 10) / 10} ${slaEsHabilPdf ? 'hrs háb.' : 'hrs'}`
+
   const tarjetasKpi = [
     {
       titulo: 'TASA DE RESOLUCIÓN',
@@ -1219,7 +1482,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
     },
     {
       titulo: 'TIEMPO DE RESOLUCIÓN',
-      valor: `${kpis.mttrHoras} ${slaEsHabilPdf ? 'hrs háb.' : 'hrs'}`,
+      valor: mttrTextoPdf,
       sub: kpis.mttrHoras <= slaMetaHorasPdf ? `Dentro de meta (<= ${etiquetaSlaPdfCorta})` : `Por encima de ${etiquetaSlaPdfCorta}`,
       accent: [105, 27, 49]
     },
@@ -1266,107 +1529,124 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
 
   currentY += kpiH + 4.5
 
-  // ==================== SECCIÓN I: GRÁFICA DE DONA + CUMPLIMIENTO 48 HRS ====================
+  // ==================== SECCIÓN I: FLUJO DE REPORTES (SANKEY) + CUMPLIMIENTO DE TIEMPO ====================
   let secNum = 1
   const roman = (n) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 1] || String(n)
 
-  asegurarEspacio(54)
+  const boxH = 77
+  asegurarEspacio(boxH + 14)
   currentY = dibujarBarraSeccion(
     doc,
     currentY,
-    `${roman(secNum++)}. ESTATUS DE ATENCIÓN Y CUMPLIMIENTO DE TIEMPO (${etiquetaSlaPdfLarga})`,
+    `${roman(secNum++)}. FLUJO DE REPORTES Y CUMPLIMIENTO DE TIEMPO (${etiquetaSlaPdfLarga})`,
     `En tiempo: ${kpis.cumplimientoSla}%`
   )
 
-  const boxH = 42
   doc.setFillColor(255, 255, 255)
   doc.setDrawColor(226, 232, 240)
   doc.setLineWidth(0.3)
   doc.roundedRect(margin, currentY, contentWidth, boxH, 2, 2, 'FD')
 
+  // Parte superior: Diagrama de flujo Sankey a ancho completo respetando proporción exacta sin recorte
+  const sankeyH = 54
   try {
-    const chartImg = await generarGraficaDonaBase64({
-      resueltos: totales.resueltos,
-      enProceso: totales.en_proceso,
-      pendientes: totales.abiertos,
-      total: totales.total
-    })
-    if (chartImg) {
-      doc.addImage(chartImg, 'PNG', margin + 2, currentY + 1.5, 82, 39)
+    const sankeyImg = generarGraficaFlujoSankeyBase64(stats?.flujoSankey, totales.total)
+    if (sankeyImg) {
+      const ratio = 720 / 228
+      const maxW = contentWidth - 6
+      const maxH = sankeyH - 2
+      let imgW = maxW
+      let imgH = imgW / ratio
+      if (imgH > maxH) {
+        imgH = maxH
+        imgW = imgH * ratio
+      }
+      const imgX = margin + (contentWidth - imgW) / 2
+      const imgY = currentY + 1 + (sankeyH - 2 - imgH) / 2
+      doc.addImage(sankeyImg, 'PNG', imgX, imgY, imgW, imgH)
+    } else {
+      doc.setFontSize(8.5)
+      doc.setFont(undefined, 'normal')
+      doc.setTextColor(100, 116, 139)
+      doc.text('Sin reportes registrados en este periodo.', margin + contentWidth / 2, currentY + sankeyH / 2, { align: 'center' })
     }
   } catch (err) {
-    console.warn('No se pudo renderizar gráfica de dona en PDF:', err)
+    console.warn('No se pudo renderizar diagrama Sankey en PDF:', err)
   }
 
-  // Divisoria vertical
+  // Divisoria horizontal sutil entre el Sankey y el resumen de Cumplimiento de Tiempo
+  const divY = currentY + sankeyH + 1
   doc.setDrawColor(226, 232, 240)
-  doc.line(margin + 88, currentY + 3, margin + 88, currentY + boxH - 3)
+  doc.setLineWidth(0.25)
+  doc.line(margin + 3.5, divY, margin + contentWidth - 3.5, divY)
 
-  // Lado derecho: Cumplimiento de 48 horas + resumen de piezas
-  const rightX = margin + 92.5
-  const rightW = contentWidth - 96
+  // Parte inferior: Franja compacta de Cumplimiento de Tiempo (izquierda: barra + refacciones | derecha: En tiempo / Fuera de tiempo)
+  const slaY = divY + 2.5
+  const leftX = margin + 4
+  const leftW = contentWidth * 0.54
 
-  doc.setFontSize(8)
+  doc.setFontSize(7.6)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(105, 27, 49)
   doc.text(
     slaEsHabilPdf
       ? 'Cumplimiento de tiempo (máx. 16 hrs hábiles · L–V 9am–5pm)'
       : 'Cumplimiento de tiempo de respuesta (máx. 48 hrs)',
-    rightX,
-    currentY + 6.5
+    leftX,
+    slaY + 2.5
   )
 
-  // Barra de progreso SLA en color vino oficial (o verde si >= 85%)
-  const barY = currentY + 10
-  const barW = rightW - 20
+  const barY = slaY + 5.2
+  const barW = leftW - 18
   doc.setFillColor(229, 231, 235)
-  doc.roundedRect(rightX, barY, barW, 4.8, 1.2, 1.2, 'F')
+  doc.roundedRect(leftX, barY, barW, 4.2, 1.1, 1.1, 'F')
   const pctClamped = Math.max(0, Math.min(100, Number(kpis.cumplimientoSla) || 0))
   const slaColor = pctClamped >= 85 ? [22, 163, 74] : [105, 27, 49]
   if (pctClamped > 0) {
     doc.setFillColor(...slaColor)
-    doc.roundedRect(rightX, barY, Math.max(3, (pctClamped / 100) * barW), 4.8, 1.2, 1.2, 'F')
+    doc.roundedRect(leftX, barY, Math.max(3, (pctClamped / 100) * barW), 4.2, 1.1, 1.1, 'F')
   }
-  doc.setFontSize(9.5)
+  doc.setFontSize(8.8)
   doc.setFont(undefined, 'bold')
   doc.setTextColor(...slaColor)
-  doc.text(`${pctClamped}%`, rightX + barW + 3, barY + 3.8)
+  doc.text(`${pctClamped}%`, leftX + barW + 2.5, barY + 3.3)
 
-  // Dos cajas: En tiempo vs Fuera de tiempo
-  const miniW = (rightW - 4) / 2
-  const miniY = currentY + 17.5
-
-  doc.setFillColor(240, 253, 244)
-  doc.setDrawColor(187, 247, 208)
-  doc.roundedRect(rightX, miniY, miniW, 11.5, 1.5, 1.5, 'FD')
-  doc.setFontSize(6.8)
-  doc.setTextColor(22, 101, 52)
-  doc.setFont(undefined, 'bold')
-  doc.text(`EN TIEMPO (<= ${etiquetaSlaPdfCorta})`, rightX + 3, miniY + 4.3)
-  doc.setFontSize(10.2)
-  doc.text(`${kpis.slaDentro} ${kpis.slaDentro === 1 ? 'reporte' : 'reportes'}`, rightX + 3, miniY + 9.4)
-
-  doc.setFillColor(254, 242, 242)
-  doc.setDrawColor(254, 202, 202)
-  doc.roundedRect(rightX + miniW + 4, miniY, miniW, 11.5, 1.5, 1.5, 'FD')
-  doc.setFontSize(6.8)
-  doc.setTextColor(220, 38, 38)
-  doc.setFont(undefined, 'bold')
-  doc.text('FUERA DE TIEMPO', rightX + miniW + 7, miniY + 4.3)
-  doc.setFontSize(10.2)
-  doc.text(`${kpis.slaFuera} ${kpis.slaFuera === 1 ? 'reporte' : 'reportes'}`, rightX + miniW + 7, miniY + 9.4)
-
-  // Línea inferior compacta respetando el margen derecho del recuadro
-  doc.setFontSize(6.8)
+  doc.setFontSize(6.6)
   doc.setFont(undefined, 'normal')
   doc.setTextColor(71, 85, 105)
   doc.text(
     `Refacciones: ${kpis.refaccionesUtilizadas}   |   Reemplazos: ${kpis.reemplazosEquipo}   |   Rezagados (+${etiquetaSlaPdfCorta}): ${rezagados.total}`,
-    rightX,
-    currentY + 36,
-    { maxWidth: rightW }
+    leftX,
+    slaY + 14.2,
+    { maxWidth: leftW }
   )
+
+  // Derecha: dos tarjetas compactas En tiempo vs Fuera de tiempo
+  const boxesX = leftX + leftW + 4
+  const boxesTotalW = contentWidth - (boxesX - margin) - 4
+  const miniW = (boxesTotalW - 3.5) / 2
+  const miniY = slaY + 1.5
+  const miniH = 13.2
+
+  doc.setFillColor(240, 253, 244)
+  doc.setDrawColor(187, 247, 208)
+  doc.roundedRect(boxesX, miniY, miniW, miniH, 1.5, 1.5, 'FD')
+  doc.setFontSize(6.4)
+  doc.setTextColor(22, 101, 52)
+  doc.setFont(undefined, 'bold')
+  doc.text(`EN TIEMPO (<= ${etiquetaSlaPdfCorta})`, boxesX + 2.8, miniY + 4.4)
+  doc.setFontSize(9.8)
+  doc.text(`${kpis.slaDentro} ${kpis.slaDentro === 1 ? 'reporte' : 'reportes'}`, boxesX + 2.8, miniY + 10.4)
+
+  doc.setFillColor(254, 242, 242)
+  doc.setDrawColor(254, 202, 202)
+  doc.roundedRect(boxesX + miniW + 3.5, miniY, miniW, miniH, 1.5, 1.5, 'FD')
+  doc.setFontSize(6.4)
+  doc.setTextColor(220, 38, 38)
+  doc.setFont(undefined, 'bold')
+  doc.text('FUERA DE TIEMPO', boxesX + miniW + 6.3, miniY + 4.4)
+  doc.setFontSize(9.8)
+  doc.text(`${kpis.slaFuera} ${kpis.slaFuera === 1 ? 'reporte' : 'reportes'}`, boxesX + miniW + 6.3, miniY + 10.4)
 
   currentY += boxH + 3
 
@@ -1658,7 +1938,7 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       head: [['#', 'TÉCNICO', 'RESUELTOS', 'EN PROCESO', 'TOTAL ATENDIDOS', 'PARTICIPACIÓN']],
       body: tecnicosPdf.map((t, i) => [
         String(i + 1),
-        t.nombre,
+        formatearNombrePorApellido(t.nombre),
         String(t.resueltos),
         String(t.enProceso),
         String(t.atendidos),
@@ -1812,10 +2092,10 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
       String(idx + 1),
       r.folio || '—',
       r.fecha ? new Date(r.fecha).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
-      r.solicitante || '—',
+      r.solicitante ? formatearNombrePorApellido(r.solicitante) : '—',
       r.tipo === 'Semáforo' ? (r.crucero || r.estacion || '—') : `${r.area || '—'} / ${r.sede || '—'}`,
       r.categoriaDetalle || r.categoria || '—',
-      r.tecnicoNombre || 'Sin asignar',
+      r.tecnicoNombre ? formatearNombrePorApellido(r.tecnicoNombre) : 'Sin asignar',
       r.estado === 'resuelto' ? 'Resuelto' : r.estado === 'en_proceso' ? 'En Proceso' : 'Pendiente'
     ])
 
@@ -1875,5 +2155,9 @@ export async function generarReporteEstadisticasPDF(stats, meta = {}) {
 
   agregarPiesDePagina(doc)
   const periodoSlug = periodoTexto.replace(/[\s\(\),/:]+/g, '_')
-  doc.save(`Estadisticas_SITRAC-H_${slugModulo[modulo] || 'General'}_${periodoSlug}.pdf`)
+  abrirVistaPreviaPdf(
+    doc,
+    `Estadisticas_SITRAC-H_${slugModulo[modulo] || 'General'}_${periodoSlug}.pdf`,
+    tituloPorModulo[modulo] || 'Reporte de Estadísticas'
+  )
 }

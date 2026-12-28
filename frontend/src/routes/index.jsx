@@ -25,6 +25,7 @@ const InventarioHerramientas = lazy(() => import('../views/InventarioHerramienta
 const InventarioMobiliario = lazy(() => import('../views/InventarioMobiliario'))
 const Resguardos = lazy(() => import('../views/Resguardos'))
 const StockInfraestructura = lazy(() => import('../views/StockInfraestructura'))
+const MiPerfil = lazy(() => import('../views/MiPerfil'))
 
 const router = createBrowserRouter([
   {
@@ -68,13 +69,14 @@ const router = createBrowserRouter([
         ]
       },
 
-      // ADMIN O INFRA: Protegido (Panel de Infraestructura e Inventario de Herramientas)
+      // ADMIN O INFRA: Protegido (Panel de Infraestructura, Inventario de Herramientas y Mi Perfil)
       {
         element: <RutaAdminOrInfra />,
         children: [
           { path: '/dashboard-infraestructura', element: <DashboardInfraestructura /> },
           { path: '/stock-infraestructura', element: <StockInfraestructura /> },
-          { path: '/inventario-herramientas', element: <InventarioHerramientas /> }
+          { path: '/inventario-herramientas', element: <InventarioHerramientas /> },
+          { path: '/mi-perfil', element: <MiPerfil /> }
         ]
       }
     ]

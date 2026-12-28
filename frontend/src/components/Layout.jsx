@@ -4,6 +4,7 @@ import Header from './Header/Header'
 import { useState, useEffect, Suspense } from 'react'
 import { useAuth } from '../context/AuthContext'
 import CargandoPagina from './CargandoPagina'
+import BarraSincronizacionOffline from './BarraSincronizacionOffline'
 import { FaWifi } from 'react-icons/fa'
 
 export default function Layout() {
@@ -82,6 +83,8 @@ export default function Layout() {
         paddingTop: '90px',
       }}>
         <Header toggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
+
+        <BarraSincronizacionOffline />
 
         <main className="main-content-padding" style={{ flex: 1 }}>
           <Suspense fallback={<CargandoPagina />}>

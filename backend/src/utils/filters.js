@@ -43,21 +43,38 @@ function buildReporteFilters(query) {
     };
   }
 
-  return { keyword, where };
+  return { keyword, where, sinFirma: query.sinFirma === 'true' || query.sinFirma === '1' };
 }
 
-function applyKeywordOficina(where, keyword) {
-  if (!keyword) return where;
+function applyKeywordOficina(where, keyword, sinFirma = false) {
+  const andClauses = [...(where.AND || [])];
+
+  if (keyword) {
+    andClauses.push({
+      OR: [
+        { solicitante: { contains: keyword } },
+        { email: { contains: keyword } },
+        { equipo: { contains: keyword } },
+        { folio: { contains: keyword } },
+        { descripcion: { contains: keyword } },
+      ],
+    });
+  }
+
+  if (sinFirma) {
+    andClauses.push({
+      OR: [
+        { firmaSatisfaccion: null },
+        { firmaSatisfaccion: '' },
+      ],
+    });
+  }
+
+  if (andClauses.length === 0) return where;
 
   return {
     ...where,
-    OR: [
-      { solicitante: { contains: keyword } },
-      { email: { contains: keyword } },
-      { equipo: { contains: keyword } },
-      { folio: { contains: keyword } },
-      { descripcion: { contains: keyword } },
-    ],
+    AND: andClauses,
   };
 }
 
@@ -76,7 +93,7 @@ function applyKeywordSemaforo(where, keyword) {
 
 function parsePagination(query) {
   const page = Math.max(1, Number(query.page) || 1);
-  const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+  const limit = Math.min(5000, Math.max(1, Number(query.limit) || 20));
   const skip = (page - 1) * limit;
   return { page, limit, skip };
 }

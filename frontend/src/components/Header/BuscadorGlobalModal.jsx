@@ -8,6 +8,7 @@ import {
   FaWrench, FaTools
 } from 'react-icons/fa';
 import { formatFolio } from '../../utils/formatFolio';
+import { formatearNombrePorApellido } from '../../utils/formatoNombre';
 import './BuscadorGlobal.css';
 
 export default function BuscadorGlobalModal({ isOpen, onClose }) {
@@ -277,7 +278,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                     </div>
                     <div className="spotlight-item-text">
                       <div className="spotlight-item-title">
-                        <span style={{ color: '#059669', fontWeight: 700 }}>{formatFolio(r.folio, r.id, 'infraestructura')}</span> — {r.solicitante}
+                        <span style={{ color: '#059669', fontWeight: 700 }}>{formatFolio(r.folio, r.id, 'infraestructura')}</span> — {formatearNombrePorApellido(r.solicitante)}
                       </div>
                       <div className="spotlight-item-subtitle">
                         {r.area?.nombre || 'Infraestructura'} {r.equipo ? `• Elemento: ${r.equipo}` : ''} {r.sede ? `• Sede: ${r.sede.nombre}` : ''}
@@ -310,7 +311,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                         {h.marca ? `${h.marca} • ` : ''}{h.modelo || h.tipo}
                       </div>
                       <div className="spotlight-item-subtitle">
-                        Inv: <strong style={{ color: '#0284c7' }}>{h.numeroInventario || 'S/N'}</strong> {h.areaUbicacion ? `• Ubicación: ${h.areaUbicacion}` : ''} {h.responsable ? `• Resp: ${h.responsable}` : ''}
+                        Inv: <strong style={{ color: '#0284c7' }}>{h.numeroInventario || 'S/N'}</strong> {h.areaUbicacion ? `• Ubicación: ${h.areaUbicacion}` : ''} {h.responsable ? `• Resp: ${formatearNombrePorApellido(h.responsable)}` : ''}
                       </div>
                     </div>
                   </div>
@@ -369,7 +370,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                     </div>
                     <div className="spotlight-item-text">
                       <div className="spotlight-item-title">
-                        <span style={{ color: '#691B31', fontWeight: 700 }}>{formatFolio(r.folio, r.id)}</span> — {r.solicitante}
+                        <span style={{ color: '#691B31', fontWeight: 700 }}>{formatFolio(r.folio, r.id)}</span> — {formatearNombrePorApellido(r.solicitante)}
                       </div>
                       <div className="spotlight-item-subtitle">
                         {r.area?.nombre || 'Oficinas'} {r.equipo ? `• Equipo: ${r.equipo}` : ''} {r.numeroSerie ? `• S/N: ${r.numeroSerie}` : ''}
@@ -399,7 +400,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                     </div>
                     <div className="spotlight-item-text">
                       <div className="spotlight-item-title">
-                        <span style={{ color: '#b45309', fontWeight: 700 }}>{formatFolio(r.folio, r.id)}</span> — {r.jefeTurno}
+                        <span style={{ color: '#b45309', fontWeight: 700 }}>{formatFolio(r.folio, r.id)}</span> — {formatearNombrePorApellido(r.jefeTurno)}
                       </div>
                       <div className="spotlight-item-subtitle">
                         Crucero: {r.crucero?.nombre || 'N/A'} {r.estacion ? `• Estación: ${r.estacion.nombre}` : ''}
@@ -432,7 +433,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                         <span style={{ textTransform: 'capitalize' }}>{eq.tipo}</span> {eq.marca ? `• ${eq.marca}` : ''} {eq.modelo ? `(${eq.modelo})` : ''}
                       </div>
                       <div className="spotlight-item-subtitle">
-                        {eq.responsable ? `Resp: ${eq.responsable}` : 'Sin asignar'} {eq.numeroSerie ? `• S/N: ${eq.numeroSerie}` : ''} {eq.numeroInventario ? `• Inv: ${eq.numeroInventario}` : ''}
+                        {eq.responsable ? `Resp: ${formatearNombrePorApellido(eq.responsable)}` : 'Sin asignar'} {eq.numeroSerie ? `• S/N: ${eq.numeroSerie}` : ''} {eq.numeroInventario ? `• Inv: ${eq.numeroInventario}` : ''}
                       </div>
                     </div>
                   </div>
@@ -459,7 +460,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                     </div>
                     <div className="spotlight-item-text">
                       <div className="spotlight-item-title">
-                        Resguardo a: <span style={{ fontWeight: 700 }}>{resg.nombreResguardante}</span>
+                        Resguardo a: <span style={{ fontWeight: 700 }}>{formatearNombrePorApellido(resg.nombreResguardante)}</span>
                       </div>
                       <div className="spotlight-item-subtitle">
                         {resg.area || 'Sin área'} {resg.numeroSeriePdf ? `• S/N: ${resg.numeroSeriePdf}` : ''}
@@ -492,7 +493,7 @@ export default function BuscadorGlobalModal({ isOpen, onClose }) {
                         {mob.bien} {mob.marca ? `• ${mob.marca}` : ''}
                       </div>
                       <div className="spotlight-item-subtitle">
-                        Resp: {mob.nombreResguardante} • Inv: {mob.numeroInventario}
+                        Resp: {formatearNombrePorApellido(mob.nombreResguardante)} • Inv: {mob.numeroInventario}
                       </div>
                     </div>
                   </div>

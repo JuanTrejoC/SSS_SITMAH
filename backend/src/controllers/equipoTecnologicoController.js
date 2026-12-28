@@ -1,4 +1,5 @@
 const prisma = require('../config/db');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 
 const MAPA_TIPOS_FRIENDLY = {
   camara: ['camara', 'videovigilancia', 'vigilancia'],
@@ -252,7 +253,7 @@ const crearEquipo = async (req, res) => {
     } = req.body;
 
     const responsableNorm = typeof responsable === 'string' && responsable.trim()
-      ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+      ? formatearNombrePorApellido(responsable)
       : null;
 
     if (!tipo) {
@@ -411,7 +412,7 @@ const actualizarEquipo = async (req, res) => {
     }
 
     const responsableActNorm = typeof responsable === 'string' && responsable.trim()
-      ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+      ? formatearNombrePorApellido(responsable)
       : null;
 
     const datosActualizar = {
@@ -542,7 +543,7 @@ async function procesarPerifericosDeDetalles(detalles, equipoPrincipalId, respon
   if (!detalles || typeof detalles !== 'object') return detalles;
 
   const responsableNorm = typeof responsable === 'string' && responsable.trim()
-    ? responsable.trim().replace(/\s+/g, ' ').toUpperCase()
+    ? formatearNombrePorApellido(responsable)
     : null;
   const nuevosDetalles = { ...detalles };
   const perifericosAcrear = [];

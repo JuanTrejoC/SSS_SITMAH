@@ -4,6 +4,7 @@ import { FaLaptop, FaExchangeAlt, FaTimes, FaSave, FaExclamationTriangle } from 
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import SearchableSelect from './SearchableSelect';
+import { formatearNombrePorApellido } from '../utils/formatoNombre';
 
 export default function ModalReemplazoEquipo({ isOpen, onClose, reporteId, onSuccess }) {
   const { user } = useAuth();
@@ -132,7 +133,7 @@ export default function ModalReemplazoEquipo({ isOpen, onClose, reporteId, onSuc
                 placeholder='-- Buscar Equipo Activo --'
                 options={equiposActivos.map(eq => ({
                   value: eq.id,
-                  label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? eq.responsable.toUpperCase() : 'Sin asignar'}`,
+                  label: `${formatearEquipoLabel(eq)} - Resp: ${eq.responsable ? formatearNombrePorApellido(eq.responsable) : 'Sin asignar'}`,
                   searchTerms: [eq.tipo, eq.marca, eq.modelo, eq.numeroInventario, eq.numeroSerie, eq.responsable].filter(Boolean)
                 }))}
               />

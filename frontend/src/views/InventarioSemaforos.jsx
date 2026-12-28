@@ -5,10 +5,12 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import logoSitrachSrc from '../assets/logoSSS.png'
 import escudoHidalgoSrc from '../assets/escudo_hidalgo.png'
+import { leerVedaElectoralCacheada } from '../utils/temaGlobal'
 import { API_BASE_URL } from '../config'
 import { useAuth } from '../context/AuthContext'
 import { mostrarAlertaError, verificarConexion } from '../utils/conexionUtils'
 import { generarReporteGeneralSemaforosPDF } from '../utils/reporteGeneralSemaforosPdf'
+import { abrirVistaPreviaPdf } from '../utils/visorPdf'
 import MapaInteractivoUbicacion from '../components/MapaInteractivoUbicacion'
 import {
   FaRoad, FaPlus, FaEdit, FaTrashAlt, FaBoxes, FaEye,
@@ -2940,7 +2942,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 
@@ -3391,16 +3393,12 @@ export default function InventarioSemaforos() {
       }
 
       const nomCrucero = (ctrl.crucero?.nombre || 'controlador').replace(/[^a-zA-Z0-9_-]/g, '_')
-      doc.save(`Ficha_Tecnica_${nomCrucero}_${new Date().toISOString().slice(0, 10)}.pdf`)
-
       Swal.close()
-      Swal.fire({
-        icon: 'success',
-        title: 'Ficha Técnica descargada',
-        text: 'El documento PDF se generó exitosamente.',
-        timer: 2000,
-        showConfirmButton: false
-      })
+      abrirVistaPreviaPdf(
+        doc,
+        `Ficha_Tecnica_${nomCrucero}_${new Date().toISOString().slice(0, 10)}.pdf`,
+        `Ficha Técnica — ${ctrl.crucero?.nombre || 'Controlador'}`
+      )
     } catch (err) {
       console.error('Error al generar ficha técnica individual PDF:', err)
       Swal.close()
@@ -3523,7 +3521,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 
@@ -3706,16 +3704,12 @@ export default function InventarioSemaforos() {
 
       const fechaStr = new Date().toISOString().slice(0, 10)
       const sufijo = hayFiltroControladorActivo ? '_filtrado' : '_completo'
-      doc.save(`Reporte_Controladores_SITRAC-H${sufijo}_${fechaStr}.pdf`)
-
       Swal.close()
-      Swal.fire({
-        icon: 'success',
-        title: 'Reporte PDF descargado',
-        text: `Se descargó el reporte con ${lista.length} controlador(es).`,
-        timer: 2000,
-        showConfirmButton: false
-      })
+      abrirVistaPreviaPdf(
+        doc,
+        `Reporte_Controladores_SITRAC-H${sufijo}_${fechaStr}.pdf`,
+        'Reporte de Controladores Semafóricos'
+      )
     } catch (err) {
       console.error('Error al generar PDF de controladores:', err)
       Swal.close()
@@ -3760,7 +3754,7 @@ export default function InventarioSemaforos() {
       const pageHeight = doc.internal.pageSize.height
 
       const [logoSitrach, logoHidalgo] = await Promise.all([
-        loadImgBase64(logoSitrachSrc),
+        leerVedaElectoralCacheada() ? Promise.resolve(null) : loadImgBase64(logoSitrachSrc),
         loadImgBase64(escudoHidalgoSrc)
       ])
 
@@ -3928,15 +3922,12 @@ export default function InventarioSemaforos() {
         ? `Refacciones_Danadas_SITRAC-H_${dateStr}.pdf`
         : `Existencias_Refacciones_SITRAC-H_${dateStr}.pdf`
 
-      doc.save(fileNombre)
       Swal.close()
-      Swal.fire({
-        icon: 'success',
-        title: 'Reporte PDF descargado',
-        text: `Se descargó el reporte con ${lista.length} refacciones.`,
-        timer: 2000,
-        showConfirmButton: false
-      })
+      abrirVistaPreviaPdf(
+        doc,
+        fileNombre,
+        esDanada ? 'Refacciones Dañadas SITRAC-H' : 'Existencias de Refacciones SITRAC-H'
+      )
     } catch (err) {
       console.error('Error al exportar existencias a PDF:', err)
       Swal.close()

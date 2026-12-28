@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../config/db');
 const { ok, fail } = require('../utils/response');
+const { formatearNombrePorApellido } = require('../utils/formatoNombre');
 const { generarFolio } = require('../services/folioService');
 const { registrarHistorial, obtenerHistorial } = require('../services/historialService');
 const { enviarNotificacionAdmins } = require('../services/mailService');
@@ -44,6 +45,30 @@ const includeDetalle = {
   },
 };
 
+const selectListado = {
+  id: true,
+  folio: true,
+  jefeTurno: true,
+  origen: true,
+  estacionId: true,
+  cruceroId: true,
+  tipoFallaId: true,
+  descripcion: true,
+  horaDano: true,
+  prioridad: true,
+  estado: true,
+  atendidoPorId: true,
+  tecnicoAtendio: true,
+  diagnosticoSolucion: true,
+  fechaResolucion: true,
+  modificado: true,
+  vecesModificado: true,
+  modificadoAt: true,
+  createdAt: true,
+  updatedAt: true,
+  ...includeDetalle,
+};
+
 async function crear(req, res) {
   const parsed = crearSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, parsed.error);
@@ -62,7 +87,7 @@ async function crear(req, res) {
   const reporte = await prisma.reporteSemaforo.create({
     data: {
       folio,
-      jefeTurno: data.jefe_turno.trim().replace(/\s+/g, ' ').toUpperCase(),
+      jefeTurno: formatearNombrePorApellido(data.jefe_turno),
       origen: data.origen || null,
       estacionId: resolvedEstacionId,
       cruceroId: data.crucero_id,
@@ -157,20 +182,36 @@ async function listar(req, res) {
   const whereFinal = applyKeywordSemaforo(where, keyword);
   const ordenParam = req.query.orden === 'asc' ? 'asc' : 'desc';
 
-  const [total, reportes] = await Promise.all([
+  const [total, reportes, conFirmaRows] = await Promise.all([
     prisma.reporteSemaforo.count({ where: whereFinal }),
     prisma.reporteSemaforo.findMany({
       where: whereFinal,
-      include: includeDetalle,
+      select: selectListado,
       skip,
       take: limit,
       orderBy: { id: ordenParam },
     }),
+    prisma.reporteSemaforo.findMany({
+      where: {
+        ...whereFinal,
+        AND: [
+          ...(whereFinal.AND || []),
+          { firmaSatisfaccion: { not: null } },
+          { NOT: { firmaSatisfaccion: '' } },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
 
+  const idsConFirma = new Set(conFirmaRows.map((r) => r.id));
+  const items = reportes.map((r) => ({
+    ...r,
+    tieneFirma: idsConFirma.has(r.id),
+  }));
+
   ok(res, {
-    items: reportes,
-    reportes,
+    items,
     total,
     page,
     limit,
@@ -212,16 +253,14 @@ async function cambiarEstado(req, res) {
     ? (Array.isArray(req.files) ? req.files : Object.values(req.files).flat())
     : (req.file ? [req.file] : []);
 
-  // Para pasar a En Proceso (atendido pendiente de firma) o Resuelto, verificar que exista al menos una evidencia fotográfica
-  if (estado === 'resuelto' || estado === 'en_proceso') {
-    const tieneEvidenciaPrevia = actual.evidencias && actual.evidencias.length > 0;
+  // Permitir guardar en 'en_proceso' sin evidencia fotográfica; exigir fotografía de solución obligatoria al cerrar como 'resuelto'
+  if (estado === 'resuelto') {
+    const tieneEvidenciaSolucionPrevia = (actual.evidencias || []).some(e => e.tipo === 'solucion');
     const tieneNuevaEvidencia = files.length > 0;
-    if (!tieneEvidenciaPrevia && !tieneNuevaEvidencia) {
+    if (!tieneEvidenciaSolucionPrevia && !tieneNuevaEvidencia) {
       return fail(
         res,
-        estado === 'en_proceso'
-          ? 'Para guardar como En Proceso (pendiente de firma) debes adjuntar al menos una evidencia fotográfica de la atención.'
-          : 'Para cerrar el reporte es obligatorio adjuntar al menos una evidencia fotográfica',
+        'Para cerrar el reporte como Resuelto es obligatorio adjuntar al menos una fotografía de evidencia de la solución.',
         400
       );
     }
@@ -246,7 +285,7 @@ async function cambiarEstado(req, res) {
     atendidoPorId: req.usuario.id,
   };
 
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (firma_satisfaccion !== undefined) data.firmaSatisfaccion = firma_satisfaccion;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (estado === 'resuelto') {
@@ -527,7 +566,7 @@ async function modificarResuelto(req, res) {
   if (tipo_falla_id !== undefined) data.tipoFallaId = tipo_falla_id;
   if (descripcion !== undefined) data.descripcion = descripcion;
   if (hora_dano !== undefined) data.horaDano = new Date(hora_dano);
-  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio;
+  if (tecnico_atendio !== undefined) data.tecnicoAtendio = tecnico_atendio ? formatearNombrePorApellido(tecnico_atendio) : tecnico_atendio;
   if (diagnostico_solucion !== undefined) data.diagnosticoSolucion = diagnostico_solucion;
   if (fecha_resolucion !== undefined) {
     const parsedFecha = parsearFechaMexico(fecha_resolucion);

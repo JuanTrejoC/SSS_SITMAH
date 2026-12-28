@@ -205,7 +205,31 @@
   font-size: 1.45rem;
   font-weight: bold;
   border: 2px solid #fff;
+  overflow: hidden;
   transition: transform 0.2s ease;
+}
+
+.profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-menu-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: #BC955B;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 700;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 2px solid #e2e8f0;
 }
 
 .profile-icon:hover {

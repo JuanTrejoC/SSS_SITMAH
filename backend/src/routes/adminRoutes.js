@@ -10,6 +10,7 @@ const reporteSemaforo = require('../controllers/reporteSemaforoController');
 const estadisticas = require('../controllers/estadisticasController');
 const notificacion = require('../controllers/notificacionController');
 const busqueda = require('../controllers/busquedaController');
+const configSistema = require('../controllers/configSistemaController');
 
 const router = express.Router();
 const upload = require('../middleware/upload');
@@ -95,5 +96,8 @@ router.delete('/reportes/semaforo/:id/piezas/:piezaId', asyncHandler(reporteSema
 
 // Estadísticas
 router.get('/estadisticas', asyncHandler(estadisticas.listar));
+
+// Configuración global del tema (solo Administrador General)
+router.put('/config/tema', asyncHandler(configSistema.actualizarTemaAdmin));
 
 module.exports = router;
