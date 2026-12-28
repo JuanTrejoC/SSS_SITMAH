@@ -11,7 +11,7 @@
  * Cambia FESTIVIDAD_ACTIVA a `'auto'`. El sistema encenderá y apagará cada
  * festividad automáticamente según su rango de fechas en CALENDARIO_FESTIVIDADES.
  */
-export const FESTIVIDAD_ACTIVA = 'navidad';
+export const FESTIVIDAD_ACTIVA = 'auto';
 
 /**
  * Calendario de temporadas para el modo `'auto'` (formato MM-DD).
